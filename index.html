@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grassroot Study Agent (prototype)</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Fraunces:ital,wght@0,400;1,400&family=Caveat:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{--g:#059669;--gd:#047857;--gl:#eef5e9;--ink:#1f271f;--mut:#777061;--line:rgba(68,56,39,.12);--card:#fffdf8;--cream:#fbf9f4}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 Inter,sans-serif;color:var(--ink);background:#fdfdfc;letter-spacing:-.01em;padding-bottom:70px}
+button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
+h1,h2,h3{margin:0;letter-spacing:-.02em}
+.serif{font-family:Fraunces,serif;font-weight:400}.serif i{color:#3b7a3d}
+header{position:sticky;top:0;z-index:5;background:rgba(251,249,244,.85);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:space-between;padding:12px 24px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:600}
+nav{display:flex;gap:6px}
+.tab{padding:8px 16px;border-radius:10px;font-weight:600;font-size:15px;color:#4f5748}
+.tab.on{background:#dcf5ea;color:var(--gd)}
+.hr{display:flex;gap:16px;align-items:center;font-weight:600;font-size:15px}
+.btn{background:var(--g);color:#fff;padding:9px 18px;border-radius:12px;font-weight:600;font-size:15px}
+.btn.big{padding:12px 22px;border-radius:99px}
+.btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
+.btn:hover{background:var(--gd)}.btn.ghost:hover{background:var(--gl)}
+main{max-width:1000px;margin:0 auto;padding:24px}
+.eyebrow{color:var(--g);font-weight:600;font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:0 2px 10px rgba(68,56,39,.06);padding:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.row{display:flex;align-items:center;gap:12px}.sb{justify-content:space-between}.wrap{flex-wrap:wrap}
+.mut{color:var(--mut);font-size:14px}
+.chip{padding:7px 14px;border:1px solid var(--line);background:#fff;border-radius:99px;font-size:14px;color:#4f5748}
+.chip:hover{background:var(--gl)}
+.link{color:var(--g);font-weight:600}.link:hover{text-decoration:underline}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}
+.sub{display:flex;gap:6px;margin:16px 0 24px;padding:4px;background:#fff;border:1px solid var(--line);border-radius:99px;width:fit-content;max-width:100%;overflow-x:auto}
+.sub .tab{border-radius:99px;white-space:nowrap}
+.hero{background:radial-gradient(#e8ece4 1px,transparent 1px) 0 0/16px 16px;padding:40px 0 20px}
+.prompt{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:0 4px 16px rgba(68,56,39,.08);overflow:hidden;max-width:520px}
+.prompt .t{padding:20px;color:#999;min-height:80px}.prompt .f{border-top:1px solid var(--line);padding:12px 16px;display:flex;justify-content:space-between;align-items:center;background:var(--cream)}
+.blk{display:flex;gap:14px;align-items:center;padding:14px 18px;border:1px solid var(--line);border-radius:16px;background:var(--card);margin-bottom:10px}
+.blk.done{opacity:.6}.blk.done b{text-decoration:line-through}
+.nudge{background:#f3ded1;border-radius:16px;padding:14px 18px;margin-bottom:10px}
+.nudge.g{background:var(--gl)}
+.bar{height:10px;border-radius:9px;background:#ece7da;overflow:hidden}.bar i{display:block;height:100%;border-radius:9px}
+.chat{display:flex;flex-direction:column;gap:12px;max-height:55vh;overflow:auto;padding:4px}
+.m{max-width:80%;padding:12px 16px;border-radius:18px}
+.m.h{background:var(--card);border:1px solid var(--line);align-self:flex-start}
+.m.u{background:var(--g);color:#fff;align-self:flex-end}
+.m .opts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+input[type=text]{flex:1;padding:12px 16px;border-radius:99px;border:1px solid var(--line);font:inherit;background:#fff}
+.cal{display:grid;grid-template-columns:44px repeat(7,1fr);min-width:760px;position:relative}
+.cal .dh{text-align:center;font-weight:600;font-size:13px;padding:6px 0;border-bottom:1px solid var(--line)}
+.cal .dh.today{color:var(--g)}
+.cal .hl{height:56px;font-size:11px;color:var(--mut);text-align:right;padding-right:6px;border-top:1px solid var(--line)}
+.cal .col{position:relative;border-left:1px solid var(--line)}
+.ev{position:absolute;left:3px;right:3px;border-radius:8px;padding:3px 6px;font-size:11px;line-height:1.25;color:#fff;overflow:hidden;font-weight:600}
+.ev.busy{background:repeating-linear-gradient(45deg,#eee,#eee 6px,#e4e0d4 6px,#e4e0d4 12px);color:var(--mut)}
+.steps{display:flex;gap:8px;margin-bottom:24px}.steps i{flex:1;height:6px;border-radius:9px;background:#ece7da}.steps i.on{background:var(--g)}
+.opt{display:flex;gap:12px;align-items:center;padding:14px 18px;border:1px solid var(--line);border-radius:16px;background:#fff;width:100%;text-align:left;margin-bottom:10px}
+.opt:hover,.opt.sel{border-color:var(--g);background:var(--gl)}
+.score{font:400 44px Fraunces,serif;color:var(--gd)}
+.bn{display:none}
+@media(max-width:720px){
+ header{padding:10px 16px}header nav,.hr .tl{display:none}main{padding:16px}
+ .bn{display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--cream);border-top:1px solid var(--line);justify-content:space-around;padding:8px 0;z-index:5}
+ .bn button{font-size:12px;font-weight:600;color:var(--mut);display:flex;flex-direction:column;align-items:center}.bn button.on{color:var(--g)}
+ .m{max-width:92%}
+}
+</style></head><body>
+<header><div class="logo" data-go="home" style="cursor:pointer"><svg width="30" height="30" viewBox="0 0 32 32"><path d="M16 2l12 7v14l-12 7L4 23V9z" fill="#fff" stroke="#1f271f" stroke-width="2.5"/><path d="M16 24c0-6-1-9-5-12 4 0 6 2 5 6 1-5 3-7 7-8-3 3-5 6-4 14z" fill="#2f6b4f"/></svg>Grassroot</div>
+<nav id="nav"></nav><div class="hr"><span class="tl">Log in</span><button class="btn">Sign up</button></div></header>
+<main id="app"></main>
+<div class="bn" id="bn"></div>
+<script>
+const C={stats:['AP Statistics','#2f6b4f'],bio:['AP Biology','#6b9b6b'],chem:['AP Chemistry','#b86a3b'],lang:['AP Lang','#c97e6c'],hist:['APUSH','#4f6d8f'],calc:['AP Calc AB','#7c5cbf'],span:['AP Spanish','#a08a50']};
+const TODAY=[['stats','Confidence intervals','25 min','3:30 PM',1],['bio','Unit 4: Cell communication','20 min','4:15 PM',1],['chem','Equilibrium review','30 min','7:00 PM',0],['span','Vocabulary flashcards','15 min','8:00 PM',0]];
+// [day 0=Mon, start hour, minutes, course/busy, label]
+const WEEK=[[0,15.5,25,'stats','Stats'],[0,16.25,20,'bio','Bio'],[0,19,30,'chem','Chem'],[1,15.5,25,'stats','Stats'],[1,16.25,20,'bio','Bio'],[1,19,30,'chem','Chem'],[1,20,15,'span','Span'],[2,15.5,30,'calc','Calc'],[2,17,25,'lang','Lang'],[2,19,30,'hist','APUSH'],[3,15.5,30,'chem','Chem'],[3,19,25,'stats','Stats'],[4,16,25,'hist','APUSH'],[4,17,25,'calc','Calc'],[5,9,45,'bio','Bio'],[5,10,30,'lang','Lang'],[6,10,40,'stats','Stats'],[6,11,30,'chem','Chem'],
+[0,17.5,90,'busy','Soccer'],[1,17.5,90,'busy','Band'],[2,18,60,'busy','Dinner'],[3,17,120,'busy','Tutoring job'],[5,13,240,'busy','Tournament']];
+const SCORES=[['stats',3,4,65],['bio',3,4,58],['chem',2,3,40],['lang',4,4,78],['hist',3,4,62],['calc',4,5,72],['span',4,5,81]];
+const CHAT=[
+['What should I do right now?','AP Chem, equilibrium. Your quiz is Friday and you got 4 of 10 last time. Start here → <button class="chip" data-go="today">Open Chem session</button>'],
+['I\'m sick, only 10 minutes today','Okay. 10 min of Stats flashcards on p-values. I moved Bio and Lang to Saturday morning. Nothing is at risk yet. Feel better.'],
+['Why so much Stats?','Three reasons: it\'s your first exam (first week of May), it\'s worth the most to your target score, and inference is still at 40% on your practice questions.'],
+['I have a tournament Saturday','Heads up: that takes the time I\'d booked for Chem before Monday\'s test. Options: <div class="opts"><button class="chip">2 × 20 min Thu and Fri</button><button class="chip">Drop Spanish review this week</button><button class="chip">Leave it</button></div>']];
+const DEF='Got it. I updated your plan and moved what had to move. You can see the change on your <button class="chip" data-go="calendar">Calendar</button>.';
+let chat=[['h','Hi Alex! I\'m your Headmaster. I\'ll keep your study plan in sync with your week. Ask me anything, or pick a suggestion below.']],step=0,sel={cal:'g'};
+const dot=c=>`<span class="dot" style="background:${C[c][1]}"></span>`;
+const SUB=[['today','Today'],['calendar','Calendar'],['chat','Ask Headmaster'],['scores','Predicted scores']];
+const sub=on=>`<div class="sub">${SUB.map(([k,t])=>`<button class="tab ${k==on?'on':''}" data-go="${k}">${t}</button>`).join('')}</div>`;
+const head=(e,t,r='')=>`<div class="row sb wrap"><div><div class="eyebrow">${e}</div><h1 style="font-size:32px">${t}</h1></div>${r}</div>`;
+const courseCard=(n,l,c)=>`<div class="card row sb" style="align-items:flex-start"><div class="row"><div style="width:48px;height:48px;border-radius:14px;background:${c};opacity:.85"></div><div><b>${n}</b><div class="mut">${l} lessons</div></div></div><button class="btn" data-go="home" style="align-self:flex-end;font-size:13px">Start lesson 1 →</button></div>`;
+const R={
+home:()=>`<div class="hero"><div class="row wrap" style="gap:40px;align-items:flex-start"><div class="card" style="flex:1;min-width:260px;background:#059669;color:#fff;transform:rotate(-2deg)"><div style="font-size:12px;font-weight:700">1 · YOUR GOAL</div>I want to ace all 7 of my AP exams in May without burning out.<div style="margin-top:14px;background:#fff;color:var(--ink);border-radius:14px;padding:12px;font-size:14px"><b>2 · YOUR SCHEDULE</b><br>Next 14 days planned · 6 h 40 min</div></div>
+<div style="flex:1.2;min-width:280px"><div class="serif" style="font-size:20px;margin-bottom:12px"><span class="mut">Learn</span> <span style="font-family:Caveat;color:#2f6b4f;font-size:26px;border-bottom:1px solid #9bc">how to plan my week</span></div><div class="prompt"><div class="t">I want to learn...</div><div class="f"><span class="mut">⬆ Upload notes</span><button class="btn big" data-go="setup">Plan my course →</button></div></div>
+<div class="row wrap" style="margin-top:16px;gap:8px"><span class="mut">Try</span>${['Get ready for my AP exam','Plan my study week','Understand my biology class'].map(t=>`<button class="chip" data-go="setup">${t}</button>`).join('')}</div></div></div></div>
+<div class="card row sb wrap" style="margin:24px 0;background:var(--gl)"><div><div class="eyebrow">TODAY · 4 STUDY BLOCKS</div><b>Next up: AP Statistics · Confidence intervals · 25 min</b></div><button class="btn" data-go="today">Open my schedule →</button></div>
+<div class="row sb" style="margin-bottom:14px"><h2 style="font-size:20px">Recommended courses</h2><button class="link" data-go="library">See all in the Library →</button></div>
+<div class="grid">${[['ACT Math',75,'#456'],['AP Statistics',48,'#2f6b4f'],['AP Biology',62,'#6b9b6b'],['US CPA Exam: FAR',69,'#345']].map(a=>courseCard(...a)).join('')}</div>`,
+library:()=>`<div class="eyebrow">Library</div><h1 style="font-size:36px;margin-bottom:20px">Browse courses</h1><div class="row wrap" style="margin-bottom:24px"><div class="row" style="padding:4px;border:1px solid var(--line);border-radius:99px;background:#fff"><span class="btn" style="border-radius:99px">All</span><span class="tab">My Courses</span><span class="tab">Official Catalog</span></div><span class="mut">42 courses</span></div>
+<div class="grid">${[['AP Statistics','OFFICIAL','#2f6b4f'],['AP Biology','OFFICIAL','#6b9b6b'],['AP Chemistry','OFFICIAL','#b86a3b'],['Psychology in Everyday Life','COMMUNITY','#e88'],['Job Interviews','COMMUNITY','#b98'],['How AI Agents Work','COMMUNITY','#589']].map(([n,l,c])=>`<div class="card" style="padding:0;overflow:hidden"><div style="height:110px;background:${c};opacity:.8"></div><div style="padding:16px"><div class="eyebrow">${l}</div><b>${n}</b><div class="mut" style="margin:6px 0">6 chapters · 18 concepts</div><button class="link" data-go="home">Start learning →</button></div></div>`).join('')}</div>`,
+setup:()=>{const S=[
+['What are you studying for?','Pick your courses. AP exam dates are filled in for you.',`<div class="grid">${Object.keys(C).map(k=>`<div class="opt sel">${dot(k)}<b>${C[k][0]}</b></div>`).join('')}</div><button class="chip">+ Drop in a syllabus</button>`],
+['Connect your calendar','So I can plan around your week. You can skip this.',['g|Connect Google Calendar|Two-way sync. I only edit my own "Grassroot Study" calendar.','a|Add to Apple Calendar|One-tap subscribe link.','n|Skip for now|I\'ll ask about your usual week in chat.'].map(o=>{const[k,t,d]=o.split('|');return`<button class="opt ${sel.cal==k?'sel':''}" data-pick="${k}"><div><b>${t}</b><div class="mut">${d}</div></div></button>`}).join('')],
+['How much time can you study?','Rough numbers are fine.',`<div class="grid"><div class="card"><div class="mut">School days</div><b style="font-size:24px">1 h 30 min</b></div><div class="card"><div class="mut">Weekends</div><b style="font-size:24px">2 h 30 min</b></div><div class="card"><div class="mut">No-study times</div><b style="font-size:24px">After 10 PM</b></div></div>`],
+['Your next 14 days','Here is what I built. Tap Looks good to save it to your calendar.',`<div class="grid">${['stats|2 h 10 min','bio|1 h 50 min','chem|1 h 40 min','lang|50 min','hist|45 min','calc|55 min','span|30 min'].map(s=>{const[k,t]=s.split('|');return`<div class="card row">${dot(k)}<b>${C[k][0]}</b><span class="mut" style="margin-left:auto">${t}</span></div>`}).join('')}</div><div class="nudge" style="margin-top:16px"><b>Heads up:</b> Stats and Bio exams are both in week 1 of May, so I start those first.</div>`]][step];
+return`<div style="max-width:680px;margin:0 auto"><div class="steps">${[0,1,2,3].map(i=>`<i class="${i<=step?'on':''}"></i>`).join('')}</div><div class="eyebrow">STEP ${step+1} OF 4</div><h1 class="serif" style="font-size:40px;margin-bottom:6px">${S[0]}</h1><p class="mut" style="margin-bottom:20px">${S[1]}</p>${S[2]}<div class="row sb" style="margin-top:28px"><button class="btn ghost" data-act="back">${step?'Back':'Cancel'}</button><button class="btn big" data-act="next">${step==3?'Looks good':'Continue'} →</button></div></div>`},
+today:()=>`${head('Thursday, March 12','Today',`<button class="btn" data-go="chat">Ask Headmaster</button>`)}${sub('today')}
+<div class="nudge"><b>⚠ Chem quiz Friday is at risk.</b> You have 40 min left of the 90 I planned. <button class="link" data-go="chat">Pick an option →</button></div><div class="nudge g"><b>🎉 Stats went from 40% to 65% this week.</b></div>
+<h2 style="font-size:20px;margin:20px 0 12px">Study blocks</h2>${TODAY.map(([c,t,m,w,d])=>`<div class="blk ${d?'done':''}">${dot(c)}<div style="flex:1"><b>${C[c][0]} · ${t}</b><div class="mut">${w} · ${m}</div></div>${d?'<span class="link">✓ Done</span>':'<button class="btn" style="font-size:13px">Start session →</button>'}</div>`).join('')}
+<div class="mut" style="margin-top:12px">Free 4:45 to 5:30 PM. <button class="link" data-go="calendar">See the full week →</button></div>`,
+calendar:()=>{const H=[15,16,17,18,19,20,21];return`${head('Mar 9 – 15','Calendar')}${sub('calendar')}<div class="card" style="overflow-x:auto;padding:8px"><div class="cal"><div class="dh"></div>${['Mon 9','Tue 10','Wed 11','Thu 12','Fri 13','Sat 14','Sun 15'].map((d,i)=>`<div class="dh ${i==3?'today':''}">${d}</div>`).join('')}
+<div>${H.map(h=>`<div class="hl">${h-12} PM</div>`).join('')}</div>${[0,1,2,3,4,5,6].map(d=>`<div class="col" style="height:${H.length*56}px">${WEEK.filter(e=>e[0]==d).map(([,s,m,c,l])=>{const top=(Math.max(s,15)-15)*56,hh=Math.max(m/60*56,18);return`<div class="ev ${c=='busy'?'busy':''}" style="top:${top}px;height:${hh}px;${c=='busy'?'':'background:'+C[c][1]}">${l}</div>`}).join('')}</div>`).join('')}</div></div>
+<div class="row wrap mut" style="margin-top:14px">${Object.keys(C).map(k=>`<span class="row" style="gap:6px">${dot(k)}${C[k][0]}</span>`).join('')}<span>▨ Busy</span></div>
+<p class="mut">Weekend blocks are shown in the afternoon grid for the demo.</p>`},
+chat:()=>`${head('Headmaster','Ask Headmaster')}${sub('chat')}<div class="card"><div class="chat" id="chat">${chat.map(([w,t])=>`<div class="m ${w}">${t}</div>`).join('')}</div>
+<div class="row wrap" style="margin:16px 0">${CHAT.map((c,i)=>`<button class="chip" data-q="${i}">${c[0]}</button>`).join('')}</div>
+<form class="row" id="f"><input type="text" id="q" placeholder="Message the Headmaster..."><button class="btn big">Send</button></form></div>`,
+scores:()=>`${head('Predicted scores','If you keep this pace')}${sub('scores')}<div class="grid">${SCORES.map(([c,a,b,r])=>`<div class="card"><div class="row sb"><b>${C[c][0]}</b>${dot(c)}</div><div class="score">${a}–${b}</div><div class="mut" style="margin:2px 0 10px">Readiness ${r}%</div><div class="bar"><i style="width:${r}%;background:${C[c][1]}"></i></div></div>`).join('')}</div>
+<div class="nudge g" style="margin-top:16px">Biggest gain: <b>AP Chemistry</b>. Four more 30 min sessions could lift it by one point. <button class="link" data-go="chat">Ask me how →</button></div>`};
+const TABS=[['home','Home'],['today','Schedule'],['library','Library']];
+const G={calendar:'today',chat:'today',scores:'today',setup:'today'};
+function go(r){if(!R[r])r='home';location.hash=r;render()}
+function render(){const r=(location.hash||'#home').slice(1),a=G[r]||r;
+ document.getElementById('app').innerHTML=R[r]?R[r]():R.home();
+ document.getElementById('nav').innerHTML=TABS.map(([k,t])=>`<button class="tab ${k==a?'on':''}" data-go="${k}">${t}</button>`).join('');
+ document.getElementById('bn').innerHTML=TABS.map(([k,t])=>`<button class="${k==a?'on':''}" data-go="${k}"><span style="font-size:20px">${{home:'⌂',today:'📅',library:'📚'}[k]}</span>${t}</button>`).join('');
+ const c=document.getElementById('chat');if(c)c.scrollTop=c.scrollHeight;window.scrollTo(0,0)}
+function ask(q,a){chat.push(['u',q],['h',a]);render()}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-q],[data-act],[data-pick]');if(!t)return;const d=t.dataset;
+ if(d.go){if(d.go=='setup')step=0;go(d.go)}
+ else if(d.q){ask(CHAT[d.q][0],CHAT[d.q][1])}
+ else if(d.pick){sel.cal=d.pick;render()}
+ else if(d.act=='next'){step==3?go('today'):(step++,render())}
+ else if(d.act=='back'){step?(step--,render()):go('home')}});
+document.addEventListener('submit',e=>{e.preventDefault();const v=document.getElementById('q').value.trim();if(!v)return;const m=CHAT.find(c=>v.toLowerCase().split(' ').filter(w=>w.length>4).some(w=>c[0].toLowerCase().includes(w)));ask(v,m?m[1]:DEF)});
+addEventListener('hashchange',render);render();
+</script></body></html>
