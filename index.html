@@ -77,7 +77,21 @@ const CHAT=[
 ['I\'m sick, only 10 minutes today','Okay. 10 min of Stats flashcards on p-values. I moved Bio and Lang to Saturday morning. Nothing is at risk yet. Feel better.'],
 ['Why so much Stats?','Three reasons: it\'s your first exam (first week of May), it\'s worth the most to your target score, and inference is still at 40% on your practice questions.'],
 ['I have a tournament Saturday','Heads up: that takes the time I\'d booked for Chem before Monday\'s test. Options: <div class="opts"><button class="chip">2 × 20 min Thu and Fri</button><button class="chip">Drop Spanish review this week</button><button class="chip">Leave it</button></div>']];
-const DEF='Got it. I updated your plan and moved what had to move. You can see the change on your <button class="chip" data-go="calendar">Calendar</button>.';
+const DEF='I can help with your plan: try "what should I do now", "how am I doing", "when are my exams", "move my Bio block", or "remind me". You can also use the suggestions above.';
+const KB=[
+[/hello|hi\b|hey|thanks|thank you/,'Hi Alex! Ready when you are. Want me to pick your next block?'],
+[/right now|what.*(do|study)|next|start/,CHAT[0][1]],
+[/sick|tired|only \d+|short on time|10 min/,CHAT[1][1]],
+[/why.*stat|stat.*why|why so much/,CHAT[2][1]],
+[/tournament|game|trip|busy|conflict|event/,CHAT[3][1]],
+[/exam|test|quiz|date|when/,'Your next dates: Chem quiz Friday, AP Stats May 5, AP Bio May 6, AP Chem May 8, AP Lang May 12, APUSH May 14, AP Calc AB May 11, AP Spanish May 15. Stats and Bio are back to back, so I start those first.'],
+[/how am i|progress|doing|ready|score|predict/,'Good week: 5 of 7 blocks done and Stats readiness went from 40% to 65%. Chem is the one to watch at 40%. See your <button class="chip" data-go="scores">Predicted scores</button>.'],
+[/move|resched|swap|change|shift/,'Done. I moved your Bio block to Saturday 9 AM and kept everything else where it was. You can see it on your <button class="chip" data-go="calendar">Calendar</button>.'],
+[/remind|nudge|notif|text|message/,'I send one digest a day at 3:30 PM, plus a heads-up if an exam is at risk. Never more than 2 a day, and never after 9 PM.'],
+[/google|apple|sync|calendar/,'Your plan is saved to a "Grassroot Study" calendar. I only edit my own events and never touch yours. You can see the week on your <button class="chip" data-go="calendar">Calendar</button>.'],
+[/break|skip|day off|rest|vacation/,'Taking a break is fine. I\'ll pause reminders and rebuild your plan when you\'re back. How many days?'],
+[/hour|how long|how much/,'This week you\'re planned for 6 h 40 min: about 1 h 30 min on school days and 2 h 30 min on weekends, with 20% left free for surprises.']];
+const reply=v=>{v=v.toLowerCase();return(KB.find(([r])=>r.test(v))||[0,DEF])[1]};
 let chat=[['h','Hi Alex! I\'m your Headmaster. I\'ll keep your study plan in sync with your week. Ask me anything, or pick a suggestion below.']],step=0,sel={cal:'g'};
 const P={warn:'M12 2L1 21h22zM11 10h2v5h-2zm0 6h2v2h-2z',spark:'M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z',check:'M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z',cal:'M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V6a2 2 0 00-2-2zm0 16H5V9h14zM7 11h5v5H7z',chat:'M20 2H4a2 2 0 00-2 2v18l4-4h14a2 2 0 002-2V4a2 2 0 00-2-2z',chart:'M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z',play:'M8 5v14l11-7z',send:'M2 21l21-9L2 3v7l15 2-15 2z',up:'M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z',skip:'M6 18l8.5-6L6 6zm10-12v12h2V6z',plus:'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z'};
 const ic=(n,s=18,c='currentColor')=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="${c}" style="vertical-align:-3px;flex:none"><path d="${P[n]}"/></svg>`;
@@ -125,6 +139,6 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-
  else if(d.pick){sel.cal=d.pick;render()}
  else if(d.act=='next'){step==3?go('today'):(step++,render())}
  else if(d.act=='back'){step?(step--,render()):go('today')}});
-document.addEventListener('submit',e=>{e.preventDefault();const v=document.getElementById('q').value.trim();if(!v)return;const m=CHAT.find(c=>v.toLowerCase().split(' ').filter(w=>w.length>4).some(w=>c[0].toLowerCase().includes(w)));ask(v,m?m[1]:DEF)});
+document.addEventListener('submit',e=>{e.preventDefault();const v=document.getElementById('q').value.trim();if(!v)return;ask(v,reply(v))});
 addEventListener('hashchange',render);render();
 </script></body></html>
