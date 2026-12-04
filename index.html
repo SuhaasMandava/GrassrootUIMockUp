@@ -45,9 +45,9 @@ input[type=text]{flex:1;padding:12px 16px;border-radius:99px;border:1px solid va
 .cal{display:grid;grid-template-columns:44px repeat(7,1fr);min-width:760px;position:relative}
 .cal .dh{text-align:center;font-weight:600;font-size:13px;padding:6px 0;border-bottom:1px solid var(--line)}
 .cal .dh.today{color:var(--g)}
-.cal .hl{height:56px;font-size:11px;color:var(--mut);text-align:right;padding-right:6px;border-top:1px solid var(--line)}
+.cal .hl{height:44px;font-size:11px;color:var(--mut);text-align:right;padding-right:6px;border-top:1px solid var(--line)}
 .cal .col{position:relative;border-left:1px solid var(--line)}
-.ev{position:absolute;left:3px;right:3px;border-radius:8px;padding:3px 6px;font-size:11px;line-height:1.25;color:#fff;overflow:hidden;font-weight:600}
+.ev{white-space:nowrap;text-overflow:ellipsis;position:absolute;left:3px;right:3px;border-radius:8px;padding:3px 6px;font-size:11px;line-height:1.25;color:#fff;overflow:hidden;font-weight:600}
 .ev.busy{background:repeating-linear-gradient(45deg,#eee,#eee 6px,#e4e0d4 6px,#e4e0d4 12px);color:var(--mut)}
 .steps{display:flex;gap:8px;margin-bottom:24px}.steps i{flex:1;height:6px;border-radius:9px;background:#ece7da}.steps i.on{background:var(--g)}
 .opt{display:flex;gap:12px;align-items:center;padding:14px 18px;border:1px solid var(--line);border-radius:16px;background:#fff;width:100%;text-align:left;margin-bottom:10px}
@@ -66,33 +66,42 @@ input[type=text]{flex:1;padding:12px 16px;border-radius:99px;border:1px solid va
 <main id="app"></main>
 <div class="bn" id="bn"></div>
 <script>
-const C={stats:['Statistics','#2f6b4f'],bio:['Biology','#6b9b6b'],chem:['Chemistry','#b86a3b'],lang:['English 11','#c97e6c'],hist:['US History','#4f6d8f'],calc:['Algebra 2','#7c5cbf'],span:['Spanish III','#a08a50']};
-const TODAY=[['stats','Confidence intervals','25 min','3:30 PM',1],['bio','Unit 4: Cell communication','20 min','4:15 PM',1],['chem','Equilibrium review','30 min','7:00 PM',0],['span','Vocabulary flashcards','15 min','8:00 PM',0]];
-// [day 0=Mon, start hour, minutes, course/busy, label]
-const WEEK=[[0,15.5,25,'stats','Stats'],[0,16.25,20,'bio','Bio'],[0,19,30,'chem','Chem'],[1,15.5,25,'stats','Stats'],[1,16.25,20,'bio','Bio'],[1,19,30,'chem','Chem'],[1,20,15,'span','Span'],[2,15.5,30,'calc','Calc'],[2,17,25,'lang','Lang'],[2,19,30,'hist','US History'],[3,15.5,30,'chem','Chem'],[3,19,25,'stats','Stats'],[4,16,25,'hist','US History'],[4,17,25,'calc','Calc'],[5,9,45,'bio','Bio'],[5,10,30,'lang','Lang'],[6,10,40,'stats','Stats'],[6,11,30,'chem','Chem'],
-[0,17.5,90,'busy','Soccer'],[1,17.5,90,'busy','Band'],[2,18,60,'busy','Dinner'],[3,17,120,'busy','Tutoring job'],[5,13,240,'busy','Tournament']];
-const SCORES=[['stats','B','A-',65],['bio','B-','B+',58],['chem','C+','B',40],['lang','A-','A',78],['hist','B','B+',62],['calc','B+','A-',72],['span','A-','A',81]];
-const CHAT=[
-['What should I do right now?','Chemistry, equilibrium. Your quiz is Friday and you got 4 of 10 last time. Start here → <button class="chip" data-go="today">Open Chem session</button>'],
-['I\'m sick, only 10 minutes today','Okay. 10 min of Stats flashcards on p-values. I moved Bio and Lang to Saturday morning. Nothing is at risk yet. Feel better.'],
-['Why so much Stats?','Three reasons: it\'s your first big exam (midterm on March 20), it\'s worth the most to your target score, and inference is still at 40% on your practice questions.'],
-['I have a tournament Saturday','Heads up: that takes the time I\'d booked for Chem before Monday\'s test. Options: <div class="opts"><button class="chip">2 × 20 min Thu and Fri</button><button class="chip">Drop Spanish review this week</button><button class="chip">Leave it</button></div>']];
-const DEF='I can help with your plan: try "what should I do now", "how am I doing", "when are my exams", "move my Bio block", or "remind me". You can also use the suggestions above.';
-const KB=[
-[/hello|hi\b|hey|thanks|thank you/,'Hi Alex! Ready when you are. Want me to pick your next block?'],
-[/right now|what.*(do|study)|next|start/,CHAT[0][1]],
-[/sick|tired|only \d+|short on time|10 min/,CHAT[1][1]],
-[/why.*stat|stat.*why|why so much/,CHAT[2][1]],
-[/tournament|game|trip|busy|conflict|event/,CHAT[3][1]],
-[/exam|test|quiz|date|when/,'Your next dates: Chem quiz Friday, Stats midterm Mar 20, Bio unit test Mar 24, Algebra 2 test Mar 25, English 11 essay Mar 27, US History quiz Apr 1, Spanish III oral exam Apr 3. Stats and Bio are close together, so I start those first.'],
-[/how am i|progress|doing|ready|score|predict/,'Good week: 5 of 7 blocks done and Stats readiness went from 40% to 65%. Chem is the one to watch at 40%. See your <button class="chip" data-go="scores">Predicted grades</button>.'],
-[/move|resched|swap|change|shift/,'Done. I moved your Bio block to Saturday 9 AM and kept everything else where it was. You can see it on your <button class="chip" data-go="calendar">Calendar</button>.'],
-[/remind|nudge|notif|text|message/,'I send one digest a day at 3:30 PM, plus a heads-up if an exam is at risk. Never more than 2 a day, and never after 9 PM.'],
-[/google|apple|sync|calendar/,'Your plan is saved to a "Grassroot Study" calendar. I only edit my own events and never touch yours. You can see the week on your <button class="chip" data-go="calendar">Calendar</button>.'],
+const COL=['#2f6b4f','#6b9b6b','#b86a3b','#c97e6c','#4f6d8f','#7c5cbf','#a08a50'];
+const DEFAULTS=['Statistics','Biology','Chemistry','English 11','US History','Algebra 2','Spanish III'];
+const BUSY=[[0,17.5,90,'Soccer'],[1,17.5,90,'Band'],[2,18,60,'Dinner'],[3,17,120,'Tutoring job'],[5,13,240,'Tournament']];
+const TOP=['Review notes','Practice problems','Key concepts','Flashcards','Past quiz questions'];
+const READY=[65,58,40,78,62,72,81],DATES=['Dec 11','Dec 14','Dec 15','Dec 16','Dec 17','Dec 18','Jan 12'];
+const cls=()=>picked.length?picked:DEFAULTS,col=i=>COL[i%7],RD=()=>cls().map((_,i)=>READY[i%7]);
+const CUT=()=>({'After 8 PM':20,'After 9 PM':21,'After 10 PM':22})[tm.ns]||23;
+const hm=h=>{const H=Math.floor(h),m=Math.round((h-H)*60);return `${(H+11)%12+1}:${String(m).padStart(2,'0')} ${H<12||H==24?'AM':'PM'}`};
+const grade=r=>r>=80?['A-','A']:r>=70?['B+','A-']:r>=60?['B','B+']:r>=50?['B-','B']:['C+','B'];
+const CALN={g:'Synced two-way with your Google Calendar ("Grassroot Study").',a:'Subscribed in Apple Calendar (read-only feed).',n:'No calendar connected. The plan lives in Grassroot.'};
+function plan(){const n=cls().length,out=[];
+ for(let d=0;d<7;d++){if(d==6&&tm.Sunday)continue;
+  let left=(d<5?tm.wd:tm.we)*.8,cur=d<5?15.5:10,j=0;const busy=BUSY.filter(b=>b[0]==d),cut=d==4&&tm['Friday night']?17:CUT();
+  while(left>=10){const len=Math.max(10,Math.min(25,Math.round(left/5)*5)),hit=busy.find(b=>cur<b[1]+b[2]/60+.17&&cur+len/60>b[1]-.17);
+   if(hit){cur=hit[1]+hit[2]/60+.17;continue}
+   if(cur+len/60>cut)break;
+   out.push([d,cur,len,(d*2+j)%n,TOP[(d+j)%5]]);cur+=len/60+.17;left-=len;j++}}
+ return out}
+const QA=()=>{const c=cls(),w=c[RD().indexOf(Math.min(...RD()))],f=c[0],o=c[1]||c[0];return[
+['What should I do right now?',`${w}. Your quiz is tomorrow and you got 4 of 10 last time. Start here → <button class="chip" data-go="today">Open ${w} session</button>`],
+['I\'m sick, only 10 minutes today',`Okay. 10 min of ${f} flashcards. I moved ${o} to Saturday morning. Nothing is at risk yet. Feel better.`],
+[`Why so much ${f}?`,`Three reasons: it's your first big test (${DATES[0]}), it counts the most toward your grade, and you're at ${RD()[0]-25}% on practice questions.`],
+['I have a tournament Saturday',`Heads up: that takes the time I'd booked for ${w} before Monday's quiz. Options: <div class="opts"><button class="chip">2 × 20 min Thu and Fri</button><button class="chip">Drop ${o} review this week</button><button class="chip">Leave it</button></div>`]]};
+const DEF=()=>`I can help with your plan: try "what should I do now", "how am I doing", "when are my tests", "move my ${cls()[1]||cls()[0]} block", or "remind me".`;
+const KB=()=>{const q=QA(),c=cls(),tot=plan().reduce((a,b)=>a+b[2],0);return[
+[/hello|hi\b|hey|thanks|thank you/,'Hi Suhaas! Ready when you are. Want me to pick your next block?'],
+[/right now|what.*(do|study)|next|start/,q[0][1]],[/sick|tired|only \d+|short on time|10 min/,q[1][1]],[/why/,q[2][1]],[/tournament|game|trip|busy|conflict|event/,q[3][1]],
+[/exam|test|quiz|date|when/,'Your next dates: '+c.map((x,i)=>`${x} ${DATES[i%7]}`).join(', ')+'.'],
+[/how am i|progress|doing|ready|score|grade|predict/,`Good week: ${c[0]} readiness went from 40% to ${RD()[0]}%. ${c[RD().indexOf(Math.min(...RD()))]} is the one to watch. See your <button class="chip" data-go="scores">Predicted grades</button>.`],
+[/move|resched|swap|change|shift/,`Done. I moved your ${c[1]||c[0]} block to Saturday 10 AM and kept everything else where it was. You can see it on your <button class="chip" data-go="calendar">Calendar</button>.`],
+[/remind|nudge|notif|text|message/,`I send one digest a day at 3:30 PM, plus a heads-up if a test is at risk. Never more than 2 a day, and never after ${tm.ns.replace('After ','')}.`],
+[/google|apple|sync|calendar/,CALN[sel.cal]+' You can see the week on your <button class="chip" data-go="calendar">Calendar</button>.'],
 [/break|skip|day off|rest|vacation/,'Taking a break is fine. I\'ll pause reminders and rebuild your plan when you\'re back. How many days?'],
-[/hour|how long|how much/,'This week you\'re planned for 6 h 40 min: about 1 h 30 min on school days and 2 h 30 min on weekends, with 20% left free for surprises.']];
-const reply=v=>{v=v.toLowerCase();return(KB.find(([r])=>r.test(v))||[0,DEF])[1]};
-let chat=[['h','Hi Alex! I\'m your Headmaster. I\'ll keep your study plan in sync with your week. Ask me anything, or pick a suggestion below.']],step=0,filled=0,picked=[],tm={wd:90,we:150,ns:'After 10 PM'},sel={cal:'g'};
+[/hour|how long|how much/,`This week you're planned for ${fmt(tot)}: up to ${fmt(tm.wd)} on school days and ${fmt(tm.we)} on weekends, with 20% left free for surprises.`]]};
+const reply=v=>{v=v.toLowerCase();return(KB().find(([r])=>r.test(v))||[0,DEF()])[1]};
+let chat=[['h','Hi Suhaas! I\'m your Headmaster. I\'ll keep your study plan in sync with your week. Ask me anything, or pick a suggestion below.']],step=0,filled=0,picked=[],tm={wd:90,we:150,ns:'After 10 PM'},sel={cal:'g'};
 const P={warn:'M12 2L1 21h22zM11 10h2v5h-2zm0 6h2v2h-2z',spark:'M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z',check:'M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z',cal:'M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V6a2 2 0 00-2-2zm0 16H5V9h14zM7 11h5v5H7z',chat:'M20 2H4a2 2 0 00-2 2v18l4-4h14a2 2 0 002-2V4a2 2 0 00-2-2z',chart:'M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z',play:'M8 5v14l11-7z',send:'M2 21l21-9L2 3v7l15 2-15 2z',up:'M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z',skip:'M6 18l8.5-6L6 6zm10-12v12h2V6z',plus:'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z'};
 const ic=(n,s=18,c='currentColor')=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="${c}" style="vertical-align:-3px;flex:none"><path d="${P[n]}"/></svg>`;
 const GCAL='<svg width="36" height="36" viewBox="0 0 48 48" style="flex:none"><rect x="6" y="6" width="36" height="36" rx="4" fill="#fff"/><path d="M10 6h22v8H14v20H6V10a4 4 0 014-4z" fill="#4285F4"/><path d="M34 14h8v20h-8z" fill="#FBBC04"/><path d="M14 34h20v8H10a4 4 0 01-4-4v-4z" fill="#34A853"/><path d="M34 34h8v4a4 4 0 01-4 4h-4z" fill="#EA4335"/><path d="M34 34v8l8-8z" fill="#B31412"/><path d="M6 34h8v8z" fill="#1A73E8" opacity=".0"/><text x="24" y="31" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="700" font-size="14" fill="#4285F4">31</text></svg>';
@@ -119,8 +128,8 @@ UNI.georgia=UNI.gt;UNI.cal=UNI.ucb=UNI.berkeley;
 const SUBJ={math:/\b(math|calc|calculus)\b/,cs:/\b(cs|computer science|comp sci|programming)\b/,eng:/\b(eng|english|writing|comp)\b/,phys:/\b(phys|physics)\b/,chem:/\b(chem|chemistry)\b/,bio:/\b(bio|biology)\b/};
 const uniMatch=q=>{const l=q.toLowerCase().replace(/georgia tech|ga tech/,'gt').replace(/uc berkeley|ucb/,'berkeley');const u=UNI[l.split(/\s+/)[0]];if(!u)return;const sub=Object.keys(SUBJ).find(k=>SUBJ[k].test(l));if(!sub||!u[1][sub])return;const num=(l.match(/\b\d{1,4}[a-z]?\b/g)||[]).find(n=>!/^[12]$/.test(n)&&u[1][sub].some(c=>c[0].toLowerCase().includes(n)));const list=num?u[1][sub].filter(c=>c[0].toLowerCase().includes(num)):u[1][sub];return list.map(c=>`${u[0]} ${c[0]}: ${c[1]}`)};
 const fmt=m=>(m>=60?Math.floor(m/60)+' h ':'')+(m%60?m%60+' min':'')||'0 min';
-const dot=c=>`<span class="dot" style="background:${C[c][1]}"></span>`;
-const SUB=[['today','Today','check'],['calendar','Calendar','cal'],['chat','Ask Headmaster','chat'],['scores','Predicted grades','chart']];
+const dot=c=>`<span class="dot" style="background:${c}"></span>`;
+const SUB=[['today','Tomorrow','check'],['calendar','Calendar','cal'],['chat','Ask Headmaster','chat'],['scores','Predicted grades','chart']];
 const sub=on=>`<div class="sub">${SUB.map(([k,t,i])=>`<button class="tab ${k==on?'on':''}" data-go="${k}">${ic(i,16)} ${t}</button>`).join('')}</div>`;
 const head=(e,t,r='')=>`<div class="row sb wrap"><div><div class="eyebrow">${e}</div><h1 style="font-size:32px">${t}</h1></div>${r}</div>`;
 const R={
@@ -128,21 +137,21 @@ setup:()=>{const S=[
 ['What are you studying for?','Type any class you are taking: school, college or test prep. Exam dates come from your schedule.',`<button class="opt" data-act="fill" style="border-style:dashed;justify-content:center;padding:28px;flex-direction:column;gap:6px;text-align:center;${filled?'border-color:var(--g);background:var(--gl)':''}">${ic(filled?'check':'up',28,'#059669')}<b>${filled?'schedule.pdf read: 7 classes and 7 test dates found':'Drop in your schedule to auto fill'}</b><span class="mut">${filled?'Add or remove any class below, then continue.':'Drag a syllabus, class schedule or screenshot here, or click to try it.'}</span></button><form class="row" id="cf" style="margin-bottom:14px"><input type="text" id="cin" placeholder="Type any class, like calc, AP CSA, or GT math year 1" autocomplete="off"><button class="btn big">Add</button></form><div class="row wrap">${picked.length?picked.map((c,i)=>`<span class="chip row" style="gap:8px;padding:9px 6px 9px 14px;font-size:15px;color:var(--ink)">${c}<button data-rm="${i}" aria-label="Remove ${c}" style="color:var(--mut);font-size:18px;line-height:1;padding:0 6px">×</button></span>`).join(''):'<span class="mut">No classes yet. Add one above or drop in your schedule.</span>'}</div>`],
 ['Connect your calendar','So I can plan around your week. You can skip this.',['g|Connect Google Calendar|Two-way sync. I only edit my own "Grassroot Study" calendar.|G','a|Add to Apple Calendar|One-tap subscribe link.|A','n|Skip for now|I\'ll ask about your usual week in chat.|S'].map(o=>{const[k,t,d,i]=o.split('|');return`<button class="opt ${sel.cal==k?'sel':''}" data-pick="${k}">${{G:GCAL,A:ACAL,S:SKIPI}[i]}<div><b>${t}</b><div class="mut">${d}</div></div></button>`}).join('')],
 ['How much time can you study?','Rough numbers are fine.',`<div class="grid">${[['wd','School days'],['we','Weekends']].map(([k,l])=>`<div class="card"><div class="mut">${l}</div><b style="font-size:24px;display:block;margin:4px 0 12px">${fmt(tm[k])}</b><div class="row"><button class="btn ghost" data-t="${k}:-15" aria-label="Less">−</button><button class="btn ghost" data-t="${k}:15" aria-label="More">+</button><span class="mut">15 min steps</span></div></div>`).join('')}<div class="card"><div class="mut">No-study times</div><select id="ns" style="font:inherit;font-weight:700;font-size:20px;margin:4px 0 12px;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:#fff">${['After 8 PM','After 9 PM','After 10 PM','After 11 PM','No limit'].map(o=>`<option ${o==tm.ns?'selected':''}>${o}</option>`).join('')}</select><div class="row wrap">${['Sunday','Friday night'].map(d=>`<button class="chip" data-t="${d}" style="${tm[d]?'background:var(--gl);border-color:var(--g)':''}">${d}</button>`).join('')}</div></div></div>`],
-['Your next 14 days','Here is what I built. Tap Looks good to save it to your calendar.',`<div class="grid">${['stats|2 h 10 min','bio|1 h 50 min','chem|1 h 40 min','lang|50 min','hist|45 min','calc|55 min','span|30 min'].map(s=>{const[k,t]=s.split('|');return`<div class="card row">${dot(k)}<b>${C[k][0]}</b><span class="mut" style="margin-left:auto">${t}</span></div>`}).join('')}</div><div class="nudge" style="margin-top:16px"><b>Heads up:</b> Stats and Bio tests are a few days apart, so I start those first.</div>`]][step];
+['Your next 14 days','Here is what I built from your answers. Tap Looks good to save it.',(()=>{const pl=plan(),c=cls(),tot=pl.reduce((a,b)=>a+b[2],0);return`${picked.length?'':'<div class="nudge">You did not add any classes, so I used sample ones.</div>'}<div class="grid">${c.map((n,i)=>`<div class="card row">${dot(col(i))}<b>${n}</b><span class="mut" style="margin-left:auto">${fmt(pl.filter(b=>b[3]==i).reduce((a,b)=>a+b[2],0)*2)}</span></div>`).join('')}</div><div class="nudge g" style="margin-top:16px">About <b>${fmt(tot)} a week</b>, using 80% of the time you gave me. No studying ${tm.ns.replace('After','after')}${tm.Sunday?', Sundays':''}${tm['Friday night']?', Friday nights':''}.<br>${CALN[sel.cal]}</div><div class="nudge" style="margin-top:12px"><b>Heads up:</b> ${c[0]}${c[1]?` and ${c[1]}`:''} ${c[1]?'have':'has'} the closest tests (${DATES[0]}${c[1]?', '+DATES[1]:''}), so I start ${c[1]?'those':'it'} first.</div>`})()]][step];
 return`<div style="max-width:680px;margin:0 auto"><div class="steps">${[0,1,2,3].map(i=>`<i class="${i<=step?'on':''}"></i>`).join('')}</div><div class="eyebrow">STEP ${step+1} OF 4</div><h1 class="serif" style="font-size:40px;margin-bottom:6px">${S[0]}</h1><p class="mut" style="margin-bottom:20px">${S[1]}</p>${S[2]}<div class="row sb" style="margin-top:28px"><button class="btn ghost" data-act="back">${step?'Back':'Cancel'}</button><button class="btn big" data-act="next">${step==3?'Looks good':'Continue'} →</button></div></div>`},
-today:()=>`${head('Thursday, March 12','Today',`<button class="btn ghost" data-go="setup">Redo setup</button>`)}${sub('today')}
-<div class="card row" style="margin-bottom:12px">${av(48)}<div><b>Good afternoon, Alex.</b><div class="mut">3 blocks left today. I moved Spanish to tonight so you can rest after practice.</div></div></div><div class="nudge"><b>${ic('warn',18,'#b86a3b')} Chem quiz Friday is at risk.</b> You have 40 min left of the 90 I planned. <button class="link" data-go="chat">Pick an option →</button></div><div class="nudge g"><b>${ic('spark',18,'#2f6b4f')} Stats went from 40% to 65% this week.</b></div>
-<h2 style="font-size:20px;margin:20px 0 12px">Study blocks</h2>${TODAY.map(([c,t,m,w,d])=>`<div class="blk ${d?'done':''}">${dot(c)}<div style="flex:1"><b>${C[c][0]} · ${t}</b><div class="mut">${w} · ${m}</div></div>${d?`<span class="link">${ic('check')} Done</span>`:`<button class="btn" style="font-size:13px">${ic('play',14,'#fff')} Start session</button>`}</div>`).join('')}
-<div class="mut" style="margin-top:12px">Free 4:45 to 5:30 PM. <button class="link" data-go="calendar">See the full week →</button></div>`,
-calendar:()=>{const H=[15,16,17,18,19,20,21];return`${head('Mar 9 – 15','Calendar')}${sub('calendar')}<div class="card" style="overflow-x:auto;padding:8px"><div class="cal"><div class="dh"></div>${['Mon 9','Tue 10','Wed 11','Thu 12','Fri 13','Sat 14','Sun 15'].map((d,i)=>`<div class="dh ${i==3?'today':''}">${d}</div>`).join('')}
-<div>${H.map(h=>`<div class="hl">${h-12} PM</div>`).join('')}</div>${[0,1,2,3,4,5,6].map(d=>`<div class="col" style="height:${H.length*56}px">${WEEK.filter(e=>e[0]==d).map(([,s,m,c,l])=>{const top=(Math.max(s,15)-15)*56,hh=Math.max(m/60*56,18);return`<div class="ev ${c=='busy'?'busy':''}" style="top:${top}px;height:${hh}px;${c=='busy'?'':'background:'+C[c][1]}">${l}</div>`}).join('')}</div>`).join('')}</div></div>
-<div class="row wrap mut" style="margin-top:14px">${Object.keys(C).map(k=>`<span class="row" style="gap:6px">${dot(k)}${C[k][0]}</span>`).join('')}<span class="row" style="gap:6px"><span class="dot" style="border-radius:3px;background:repeating-linear-gradient(45deg,#eee,#eee 3px,#ccc 3px,#ccc 6px)"></span>Busy</span></div>
-<p class="mut">Weekend blocks are shown in the afternoon grid for the demo.</p>`},
+today:()=>{const pl=plan().filter(b=>b[0]==4),c=cls(),r=RD(),wi=r.indexOf(Math.min(...r)),left=pl.length;return`${head('Friday, December 4','Tomorrow',`<button class="btn ghost" data-go="setup">Redo setup</button>`)}${sub('today')}
+<div class="card row" style="margin-bottom:12px">${av(48)}<div><b>Good evening, Suhaas.</b><div class="mut">${left} study block${left==1?'':'s'} planned for tomorrow. ${CALN[sel.cal]}</div></div></div><div class="nudge"><b>${ic('warn',18,'#b86a3b')} ${c[wi]} quiz tomorrow is at risk.</b> You have 40 min left of the 90 I planned. <button class="link" data-go="chat">Pick an option →</button></div><div class="nudge g"><b>${ic('spark',18,'#2f6b4f')} ${c[0]} went from 40% to ${r[0]}% this week.</b></div>
+<h2 style="font-size:20px;margin:20px 0 12px">Tomorrow's study blocks</h2>${pl.length?pl.map(([,s,m,i,t])=>{const d=0;return`<div class="blk ${d?'done':''}">${dot(col(i))}<div style="flex:1"><b>${c[i]} · ${t}</b><div class="mut">${hm(s)} · ${m} min</div></div>${d?`<span class="link">${ic('check')} Done</span>`:`<button class="btn" style="font-size:13px">${ic('play',14,'#fff')} Start session</button>`}</div>`}).join(''):'<div class="mut">Nothing planned for tomorrow.</div>'}
+<div class="mut" style="margin-top:12px"><button class="link" data-go="calendar">See the full week →</button></div>`},
+calendar:()=>{const H=[...Array(14)].map((_,i)=>i+9),c=cls(),pl=plan(),HH=44;return`${head('This week · Nov 30 – Dec 6','Calendar')}${sub('calendar')}<div class="card" style="overflow-x:auto;padding:8px"><div class="cal"><div class="dh"></div>${['Mon 30','Tue 1','Wed 2','Thu 3','Fri 4','Sat 5','Sun 6'].map((d,i)=>`<div class="dh ${i==4?'today':''}">${i==4?'Tomorrow<br>':''}${d}</div>`).join('')}
+<div>${H.map(h=>`<div class="hl">${hm(h).replace(':00','')}</div>`).join('')}</div>${[0,1,2,3,4,5,6].map(d=>`<div class="col" style="height:${H.length*HH}px">${BUSY.filter(b=>b[0]==d).map(([,s,m,l])=>`<div class="ev busy" style="top:${(s-9)*HH}px;height:${m/60*HH}px">${l}</div>`).join('')}${pl.filter(b=>b[0]==d).map(([,s,m,i])=>`<div class="ev" style="opacity:${d<4?.45:1};top:${(s-9)*HH}px;height:${Math.max(m/60*HH,18)}px;background:${col(i)}">${c[i]}</div>`).join('')}</div>`).join('')}</div></div>
+<div class="row wrap mut" style="margin-top:14px">${c.map((n,i)=>`<span class="row" style="gap:6px">${dot(col(i))}${n}</span>`).join('')}<span class="row" style="gap:6px"><span class="dot" style="border-radius:3px;background:repeating-linear-gradient(45deg,#eee,#eee 3px,#ccc 3px,#ccc 6px)"></span>Busy</span></div>
+<p class="mut">${CALN[sel.cal]} Free time follows your limits: up to ${fmt(tm.wd)} on school days, ${fmt(tm.we)} on weekends, ${tm.ns.replace('After','after')}.</p>`},
 chat:()=>`${head('Headmaster','Ask Headmaster',av(56))}${sub('chat')}<div class="card"><div class="chat" id="chat">${chat.map(([w,t])=>w=='h'?`<div class="row" style="align-items:flex-start;max-width:92%">${av(36)}<div class="m h">${t}</div></div>`:`<div class="m u">${t}</div>`).join('')}</div>
-<div class="row wrap" style="margin:16px 0">${CHAT.map((c,i)=>`<button class="chip" data-q="${i}">${c[0]}</button>`).join('')}</div>
+<div class="row wrap" style="margin:16px 0">${QA().map((c,i)=>`<button class="chip" data-q="${i}">${c[0]}</button>`).join('')}</div>
 <form class="row" id="f"><input type="text" id="q" placeholder="Message the Headmaster..."><button class="btn big">${ic('send',16,'#fff')} Send</button></form></div>`,
-scores:()=>`${head('Predicted grades','If you keep this pace')}${sub('scores')}<div class="grid">${SCORES.map(([c,a,b,r])=>`<div class="card"><div class="row sb"><b>${C[c][0]}</b>${dot(c)}</div><div class="score">${a} to ${b}</div><div class="mut" style="margin:2px 0 10px">Readiness ${r}%</div><div class="bar"><i style="width:${r}%;background:${C[c][1]}"></i></div></div>`).join('')}</div>
-<div class="nudge g" style="margin-top:16px">Biggest gain: <b>Chemistry</b>. Four more 30 min sessions could lift it by a full letter grade. <button class="link" data-go="chat">Ask me how →</button></div>`};
+scores:()=>{const c=cls(),r=RD(),wi=r.indexOf(Math.min(...r));return`${head('Predicted grades','If you keep this pace')}${sub('scores')}<div class="grid">${c.map((n,i)=>{const[a,b]=grade(r[i]);return`<div class="card"><div class="row sb"><b>${n}</b>${dot(col(i))}</div><div class="score">${a} to ${b}</div><div class="mut" style="margin:2px 0 10px">Readiness ${r[i]}%</div><div class="bar"><i style="width:${r[i]}%;background:${col(i)}"></i></div></div>`}).join('')}</div>
+<div class="nudge g" style="margin-top:16px">Biggest gain: <b>${c[wi]}</b>. Four more 30 min sessions could lift it by a full letter grade. <button class="link" data-go="chat">Ask me how →</button></div>`}};
 const TABS=[['today','Schedule']];
 const G={calendar:'today',chat:'today',scores:'today',setup:'today'};
 function go(r){if(!R[r])r='setup';location.hash=r;render()}
@@ -154,8 +163,8 @@ function render(){const r=(location.hash||'#setup').slice(1),a=G[r]||r;
 function ask(q,a){chat.push(['u',q],['h',a]);render()}
 document.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-q],[data-act],[data-pick],[data-rm],[data-t]');if(!t)return;const d=t.dataset;
  if(d.go){if(d.go=='setup')step=0,filled=0,picked=[];go(d.go)}
- else if(d.q){ask(CHAT[d.q][0],CHAT[d.q][1])}
- else if(d.act=='fill'){filled=1;picked=Object.values(C).map(c=>c[0]);render()}
+ else if(d.q){const q=QA()[d.q];ask(q[0],q[1])}
+ else if(d.act=='fill'){filled=1;picked=[...DEFAULTS];render()}
  else if(d.t){const[k,v]=d.t.split(':');if(v)tm[k]=Math.max(0,Math.min(480,tm[k]+ +v));else tm[k]=!tm[k];render()}
  else if(d.rm){picked.splice(d.rm,1);render()}
  else if(d.pick){sel.cal=d.pick;render()}
@@ -163,7 +172,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-go],[data-
  else if(d.act=='back'){step?(step--,render()):go('today')}});
 document.addEventListener('change',e=>{if(e.target.id=='ns')tm.ns=e.target.value});
 document.addEventListener('dragover',e=>e.preventDefault());
-document.addEventListener('drop',e=>{e.preventDefault();if(document.querySelector('[data-act=fill]')){filled=1;picked=Object.values(C).map(c=>c[0]);render()}});
+document.addEventListener('drop',e=>{e.preventDefault();if(document.querySelector('[data-act=fill]')){filled=1;picked=[...DEFAULTS];render()}});
 document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id=='cf'){const c=document.getElementById('cin').value.trim();(c?uniMatch(c)||[best(c)]:[]).forEach(m=>picked.includes(m)||picked.push(m));render();document.getElementById('cin').focus();return}const v=document.getElementById('q').value.trim();if(!v)return;ask(v,reply(v))});
 addEventListener('hashchange',render);render();
 </script></body></html>
