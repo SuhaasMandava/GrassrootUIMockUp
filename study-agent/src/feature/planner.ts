@@ -1,0 +1,139 @@
+import { addDays, daysBetween, toDate, weekday } from "./dates";
+import { fixPrefs, type Block, type Busy, type Exam, type ExamKind, type State } from "./types";
+
+const NEED: Record<ExamKind, number> = { quiz: 30, test: 90, final: 120, ap: 450 };
+const WEIGHT: Record<ExamKind, number> = { quiz: 1, test: 2, final: 3, ap: 3 };
+// AP classes need the most time, then honors, then on-level.
+export type Level = "ap" | "honors" | "regular";
+const LEVEL: Record<Level, number> = { ap: 1.75, honors: 1, regular: 0.9 };
+// Problem-heavy subjects take longer to prepare for; lighter ones take less.
+const HEAVY = /\b(calc\w*|pre-?calc\w*|algebra|geometry|trig\w*|math|stat\w*|chem\w*|physics|bio\w*)\b/i;
+const LIGHT = /\b(business|finance|health|pe|art|music|environmental|psychology)\b/i;
+const PARTS = /\b(free[- ]response|multiple[- ]choice|frq|mcq)\b/i;
+/** Study estimate multiplier from the class level, subject and whether it is only one part of a split test. */
+export const difficulty = (course: string) =>
+  LEVEL[levelOf(course)] * (HEAVY.test(course) ? 1.15 : LIGHT.test(course) ? 0.85 : 1) * (PARTS.test(course) ? 0.8 : 1);
+export const levelOf = (course: string): Level => (/\bAP\b|\bIB\b|\bdual enrollment\b/i.test(course) ? "ap" : /\bhonors?\b|\bpre-?ap\b/i.test(course) ? "honors" : "regular");
+const HORIZON = 14;
+const BUFFER = 10;
+const SESSION = 60; // longest single sitting
+const MIN_BLOCK = 25; // shortest sitting
+const EXTRA = 1; // extra practice allowed beyond the estimate, as a share of it
+
+export interface Coverage {
+  examId: string; course: string; date: string; level: Level;
+  plannedMinutes: number; // studied plus planned
+  neededMinutes: number;
+  status: "good" | "okay" | "short";
+}
+
+export interface Plan {
+  blocks: Block[]; // includes done and pinned blocks, sorted
+  coverage: Coverage[];
+  atRisk: { examId: string; course: string; date: string; missingMinutes: number }[];
+}
+
+export function busyOn(busy: Busy[], date: string) {
+  return busy.filter((b) => (b.date ? b.date === date : b.weekday === weekday(date)));
+}
+
+/** Minutes of study still needed for an exam, ignoring future planned blocks. */
+export function remaining(exam: Exam, done: Block[]) {
+  const gap = exam.readiness === undefined ? 1 : Math.max(0.25, (100 - exam.readiness) / 70);
+  const spent = done.filter((b) => b.examId === exam.id).reduce((n, b) => n + b.minutes, 0);
+  return Math.max(0, Math.round(NEED[exam.kind] * difficulty(exam.course) * gap) - spent);
+}
+
+/** Deterministic: same state and time always give the same plan. */
+export function makePlan(state: State, now: Date): Plan {
+  const today = toDate(now);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const exams = state.exams.filter((e) => e.date > today).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const base = new Map(exams.map((e) => [e.id, remaining(e, state.done)]));
+  // Time beyond the estimate is extra practice, so the student's whole study window gets used.
+  const total = new Map(exams.map((e) => [e.id, base.get(e.id)! + Math.round(base.get(e.id)! * EXTRA)]));
+  const need = new Map(total);
+  const done = state.done.filter((b) => b.date >= today);
+  const pinned = state.pinned.filter((b) => (b.date > today || (b.date === today && b.start + b.minutes > nowMin)) && need.has(b.examId));
+  for (const p of pinned) need.set(p.examId, Math.max(0, need.get(p.examId)! - p.minutes));
+
+  const blocks: Block[] = [...done, ...pinned];
+  // Classes with no study time yet. They go first so none is left at zero.
+  const touched = new Set(blocks.map((b) => b.examId));
+  const prefs = fixPrefs(state.prefs);
+
+  for (let i = 0; i < HORIZON; i++) {
+    const date = addDays(today, i);
+    const day = weekday(date);
+    if (prefs.offWeekdays.includes(day)) continue;
+    const weekend = day === 0 || day === 6;
+    const fixed = blocks.filter((b) => b.date === date);
+    const [from, until] = weekend ? [prefs.weekendStart, prefs.weekendEnd] : [prefs.weekdayStart, prefs.weekdayEnd];
+    const taken: [number, number][] = [
+      ...busyOn(state.busy, date).map((b): [number, number] => [b.start, b.end]),
+      ...fixed.map((b): [number, number] => [b.start, b.start + b.minutes]),
+    ];
+    let cursor = from;
+    if (i === 0) cursor = Math.max(cursor, Math.ceil((nowMin + 5) / 5) * 5);
+    const usedToday = new Set(fixed.map((b) => b.examId));
+
+    // Fill the window from start to end.
+    while (until - cursor >= MIN_BLOCK) {
+      const eligible = exams.filter((e) => e.date > date && need.get(e.id)! > 0 && !state.skips.some((s) => s.examId === e.id && s.date === date));
+      // Extra practice only starts once every class has reached its estimate.
+      const short = eligible.filter((e) => need.get(e.id)! > total.get(e.id)! - base.get(e.id)!);
+      const live = short.length ? short : eligible;
+      const open = live;
+      if (!open.length) break;
+      const score = (e: Exam) => {
+        const left = daysBetween(date, e.date);
+        const collision = live.some((o) => o !== e && Math.abs(daysBetween(o.date, e.date)) <= 2) ? 1.2 : 1;
+        // Favor the class furthest from done, sooner tests first, and any class with nothing scheduled yet.
+        const undone = need.get(e.id)! / Math.max(1, total.get(e.id)!);
+        // A class that already had a sitting today waits, unless it is clearly the most urgent.
+        return (undone * WEIGHT[e.kind] * collision * (touched.has(e.id) ? 1 : 3) * (usedToday.has(e.id) ? 0.35 : 1)) / Math.sqrt(left);
+      };
+      const exam = open.reduce((best, e) => (score(e) > score(best) ? e : best));
+      const room = until - cursor;
+      // A whole sitting in one go. When many classes are open and time is short, sittings get shorter so none is left out.
+      const cap = open.length === 1 ? room : Math.min(SESSION, Math.max(25, room / Math.min(open.length, 3)));
+      let minutes = Math.floor(Math.min(cap, room, need.get(exam.id)!) / 5) * 5;
+      if (minutes < MIN_BLOCK) minutes = Math.min(MIN_BLOCK, Math.floor(room / 5) * 5);
+      let clash = taken.find(([s, e]) => cursor < e + BUFFER && cursor + minutes > s - BUFFER);
+      if (clash && clash[0] - BUFFER - cursor >= MIN_BLOCK) {
+        // Use the gap before the busy time instead of skipping it.
+        minutes = Math.floor((clash[0] - BUFFER - cursor) / 5) * 5;
+        clash = taken.find(([s, e]) => cursor < e + BUFFER && cursor + minutes > s - BUFFER);
+      }
+      if (clash) { cursor = Math.max(cursor + 5, clash[1] + BUFFER); continue; }
+      if (cursor + minutes > until) break;
+      blocks.push({ id: `${exam.id}-${date}-${cursor}`, examId: exam.id, course: exam.course, date, start: cursor, minutes, status: "planned" });
+      cursor += minutes + BUFFER;
+      need.set(exam.id, Math.max(0, need.get(exam.id)! - minutes));
+      usedToday.add(exam.id);
+      touched.add(exam.id);
+    }
+    // A leftover bit at the end of the window goes into the last sitting rather than a tiny new one.
+    const last = blocks.filter((b) => b.date === date && b.status === "planned" && !b.pinned).sort((a, b) => a.start - b.start).at(-1);
+    if (last && last.start + last.minutes <= until && !taken.some(([s, e]) => s >= last.start + last.minutes && s < until && e > last.start)) {
+      const gap = Math.floor((until - (last.start + last.minutes)) / 5) * 5;
+      if (gap > 0 && last.minutes + gap <= 90) last.minutes += gap;
+    }
+  }
+
+  const spentOf = (id: string) => state.done.filter((b) => b.examId === id).reduce((n, b) => n + b.minutes, 0);
+  const plannedOf = (id: string) => spentOf(id) + blocks.filter((b) => b.examId === id && b.status === "planned").reduce((n, b) => n + b.minutes, 0);
+  const atRisk = exams
+    .filter((e) => daysBetween(today, e.date) <= HORIZON && plannedOf(e.id) < spentOf(e.id) + base.get(e.id)!)
+    .map((e) => ({ examId: e.id, course: e.course, date: e.date, missingMinutes: spentOf(e.id) + base.get(e.id)! - plannedOf(e.id) }));
+  blocks.sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
+  const coverage = exams
+    .filter((e) => daysBetween(today, e.date) <= HORIZON)
+    .map((e): Coverage => {
+      const neededMinutes = spentOf(e.id) + base.get(e.id)!;
+      const plannedMinutes = plannedOf(e.id);
+      const ratio = neededMinutes ? plannedMinutes / neededMinutes : 1;
+      return { examId: e.id, course: e.course, date: e.date, level: levelOf(e.course), plannedMinutes, neededMinutes, status: ratio >= 0.9 ? "good" : ratio >= 0.6 ? "okay" : "short" };
+    });
+  return { blocks, atRisk, coverage };
+}
