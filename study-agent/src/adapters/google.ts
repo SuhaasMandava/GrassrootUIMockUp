@@ -4,7 +4,7 @@ import { addDays, parseDate, toDate } from "../feature/dates";
 import type { Block, Busy, State } from "../feature/types";
 
 const API = "https://www.googleapis.com/calendar/v3";
-const SCOPES = "https://www.googleapis.com/auth/calendar.freebusy https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/calendar.events.readonly";
+const SCOPES = "https://www.googleapis.com/auth/calendar.freebusy https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/calendar.events.readonly https://www.googleapis.com/auth/calendar.calendarlist.readonly";
 export const REDIRECT = "http://localhost:3000/api/scheduler/google/callback";
 
 export const googleConfigured = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
@@ -50,14 +50,23 @@ async function client(state: State) {
   if (!state.google) throw new Error("Google Calendar is not connected.");
   const { access_token } = await token({ refresh_token: open(state.google.token), grant_type: "refresh_token" });
   return async (path: string, method = "GET", body?: unknown) => {
-    const res = await fetch(API + path, {
-      method,
-      headers: { Authorization: `Bearer ${access_token}`, "Content-Type": "application/json" },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    if (res.status === 403 || (res.status === 404 && path.startsWith("/calendars/primary/"))) throw new Error("Google needs a new permission. Open Calendar, disconnect, then connect again.");
-    if (!res.ok) throw new Error(`Google Calendar error ${res.status}`);
-    return res.status === 204 ? undefined : res.json();
+    for (let attempt = 0; ; attempt++) {
+      const res = await fetch(API + path, {
+        method,
+        headers: { Authorization: `Bearer ${access_token}`, "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (res.ok) return res.status === 204 ? undefined : res.json();
+      if (method === "DELETE" && (res.status === 404 || res.status === 410)) return undefined; // already gone
+      const text = await res.text();
+      // Google signals "too fast" with 429, or 403 with a rate-limit reason. Wait and try again.
+      if ((res.status === 429 || (res.status === 403 && /rate|quota/i.test(text))) && attempt < 4) {
+        await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
+        continue;
+      }
+      if (res.status === 403 || (res.status === 404 && path.startsWith("/calendars/primary/"))) throw new Error("Google needs a new permission. Open Calendar, disconnect, then connect again.");
+      throw new Error(`Google Calendar error ${res.status}`);
+    }
   };
 }
 
@@ -98,12 +107,18 @@ export async function googleEvents(state: State, now: Date, days = 180) {
   return out;
 }
 
+/** Deletes events a few at a time: much faster than one by one, and gentle on Google's rate limits. */
+async function deleteEvents(api: (path: string, method?: string, body?: unknown) => Promise<any>, base: string, ids: string[]) {
+  for (let i = 0; i < ids.length; i += 6) await Promise.all(ids.slice(i, i + 6).map((id) => api(`${base}/${id}`, "DELETE")));
+}
+
 /** Replaces upcoming events in the study calendar with the current plan. */
 export async function writeBlocks(state: State, blocks: Block[], now: Date) {
   const api = await client(state);
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (!state.google!.calendarId) {
-    state.google!.calendarId = (await api("/calendars", "POST", { summary: "Grassroot Study", timeZone })).id;
+    // Reuse a study calendar from an earlier connection instead of making a duplicate.
+    state.google!.calendarId = (await studyCalendars(api))[0] ?? (await api("/calendars", "POST", { summary: "Grassroot Study", timeZone })).id;
   }
   const base = `/calendars/${encodeURIComponent(state.google!.calendarId!)}/events`;
   let page = "";
@@ -113,7 +128,7 @@ export async function writeBlocks(state: State, blocks: Block[], now: Date) {
     old.push(...data.items.map((e: { id: string }) => e.id));
     page = data.nextPageToken ?? "";
   } while (page);
-  for (const id of old) await api(`${base}/${id}`, "DELETE");
+  await deleteEvents(api, base, old);
   const at = (date: string, min: number) => {
     const d = parseDate(date);
     d.setMinutes(min);
@@ -129,18 +144,33 @@ export async function writeBlocks(state: State, blocks: Block[], now: Date) {
   }
 }
 
-/** Deletes every event in the "Grassroot Study" calendar (past and future). Never touches other calendars. Returns how many. */
+/** Every calendar this person owns that is named "Grassroot Study". Reconnecting can leave older copies behind. */
+async function studyCalendars(api: (path: string, method?: string, body?: unknown) => Promise<any>): Promise<string[]> {
+  try {
+    const data = await api("/users/me/calendarList?minAccessRole=owner&maxResults=250");
+    return data.items.filter((c: { summary?: string }) => c.summary === "Grassroot Study").map((c: { id: string }) => c.id);
+  } catch {
+    return []; // an older sign-in without the calendar list permission: only the known calendar is cleared
+  }
+}
+
+/** Deletes every event in every "Grassroot Study" calendar (past and future). Never touches other calendars. Returns how many. */
 export async function clearStudyCalendar(state: State) {
-  if (!state.google?.calendarId) return 0;
+  if (!state.google) return 0;
   const api = await client(state);
-  const base = `/calendars/${encodeURIComponent(state.google.calendarId)}/events`;
-  const ids: string[] = [];
-  let page = "";
-  do {
-    const data = await api(`${base}?maxResults=250&singleEvents=true${page && `&pageToken=${page}`}`);
-    ids.push(...data.items.map((e: { id: string }) => e.id));
-    page = data.nextPageToken ?? "";
-  } while (page);
-  for (const id of ids) await api(`${base}/${id}`, "DELETE");
-  return ids.length;
+  const calendars = [...new Set([...(state.google.calendarId ? [state.google.calendarId] : []), ...(await studyCalendars(api))])];
+  let total = 0;
+  for (const id of calendars) {
+    const base = `/calendars/${encodeURIComponent(id)}/events`;
+    const ids: string[] = [];
+    let page = "";
+    do {
+      const data = await api(`${base}?maxResults=250&singleEvents=true${page && `&pageToken=${page}`}`);
+      ids.push(...data.items.map((e: { id: string }) => e.id));
+      page = data.nextPageToken ?? "";
+    } while (page);
+    await deleteEvents(api, base, ids);
+    total += ids.length;
+  }
+  return total;
 }

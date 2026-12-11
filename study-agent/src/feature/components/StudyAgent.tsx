@@ -83,7 +83,7 @@ function Card({ type, view, act, busy, range, setRange }: { type: CardType; view
             <button className="sa-btn sa-wide" disabled={busy} onClick={() => act("import", undefined, range)}>Find my tests</button>
             <div className="sa-links">
               <button disabled={busy} onClick={() => act("sync")}>{view.google.sync ? "Sync study blocks" : "Add study blocks to calendar"}</button>
-              <button disabled={busy} onClick={() => confirm("Delete every Grassroot study session from your Google Calendar?") && act("clearCalendar")}>Delete study blocks</button>
+              <button disabled={busy} onClick={() => confirm("Delete every Grassroot study session from your Google Calendar?") && act("clearCalendar")}>{busy ? "Working…" : "Delete study blocks"}</button>
               <button disabled={busy} onClick={() => act("disconnect")}>Disconnect</button>
             </div>
           </>
