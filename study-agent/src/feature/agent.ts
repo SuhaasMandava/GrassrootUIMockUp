@@ -3,7 +3,8 @@ import { googleConfigured } from "../adapters/google";
 import { llm, type LlmMessage } from "../adapters/llm";
 import { addDays, clock, dayLabel, isDate, parseTime, toDate, weekday } from "./dates";
 import { busyOn } from "./planner";
-import { changes, clampDays, finishBlock, importTests, log, planFor, removeExam, skipBlock, sync, withCalendar } from "./service";
+import { CHANGE_REPLIES, MAX_DAYS, changes, clampDays, finishBlock, importSummary, importTests, log, planFor, removeExam, skipBlock, sync, withCalendar } from "./service";
+import { runCommand } from "./commands";
 import { fixPrefs, type CardType, type ExamKind, type Message, type State } from "./types";
 
 const str = { type: "string" };
@@ -200,6 +201,23 @@ async function takeInlineShow(state: State, reply: string, extras: Extras) {
 async function shortcut(state: State, input: string): Promise<{ message: Omit<Message, "role">; changed: boolean } | undefined> {
   const q = input.toLowerCase().replace(/[^a-z ']/g, "").trim();
   const card = (text: string, type: CardType) => ({ message: { text, card: type }, changed: false });
+  // "Find my tests" or "find my tests in 2 weeks": read the calendar, no AI.
+  const find = /^(?:please )?(?:find|get|import|pull|check|scan)(?: me)?(?: all)?(?: of)?(?: my)? (?:tests|exams|quizzes|midterms|finals)(?: (?:from|in) (?:my )?(?:google )?(?:calendar|the next (\d+|one|two|three|four) (days?|weeks?|months?)|(\d+|one|two|three|four) (days?|weeks?|months?)))?[.! ]*$/i.exec(input.trim());
+  if (find) {
+    if (!state.google) return card("Connect Google Calendar first, then I can find your tests.", "connect");
+    const word = (find[1] ?? find[3] ?? "").toLowerCase();
+    const n = { one: 1, two: 2, three: 3, four: 4 }[word] ?? (Number(word) || 1);
+    const unit = (find[2] ?? find[4] ?? "month").toLowerCase();
+    const days = unit.startsWith("day") ? n : unit.startsWith("week") ? n * 7 : n * 30;
+    try {
+      const added = await importTests(state, find[1] || find[3] ? days : MAX_DAYS);
+      return { message: { text: importSummary(added, find[1] || find[3] ? days : MAX_DAYS), card: "week", replies: CHANGE_REPLIES, controls: "hours" as const }, changed: true };
+    } catch (e) {
+      return card(e instanceof Error ? e.message : "I couldn't read your calendar.", "connect");
+    }
+  }
+  const command = runCommand(state, input);
+  if (command) return { message: { text: command.text, card: command.card, replies: command.replies, controls: command.changed ? ("hours" as const) : undefined }, changed: command.changed };
   if (/^(show )?(me )?(my )?week$/.test(q)) return card("Here's your next 7 days.", "week");
   if (/^(show )?(me )?(my )?(tests|exams)$/.test(q)) return card("Here are your tests.", "tests");
   if (/^(what should i do( now| today)?|today|(show )?(me )?(my )?today|what's next)$/.test(q)) return card("Here's today.", "today");
@@ -218,7 +236,6 @@ export async function chat(state: State, name: string, input: string, model = ll
   ];
   const quick = await shortcut(state, input);
   if (quick) {
-    if (state.google?.sync && quick.changed) await sync(state).catch(() => {});
     state.messages.push({ role: "assistant", ...quick.message });
     state.messages = state.messages.slice(-100);
     return;
@@ -263,9 +280,6 @@ export async function chat(state: State, name: string, input: string, model = ll
     console.error(e);
     if (e instanceof Error && e.message.startsWith("LLM 429")) reply = "I've hit the free AI limit for now. Try again in a minute. The Today, Week and Tests buttons still work.";
     else reply = changed ? "I saved that, but lost the connection to the AI before I could reply." : "I couldn't reach the AI. Check the AI key and your connection, then try again.";
-  }
-  if (changed && state.google?.sync) {
-    try { await sync(state); } catch { reply += " (Google Calendar didn't update.)"; }
   }
   state.messages.push({ role: "assistant", text: reply, ...extras });
   state.messages = state.messages.slice(-100);

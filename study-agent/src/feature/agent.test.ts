@@ -57,4 +57,18 @@ describe("chat", () => {
     await chat(state, "S", "hi", async () => { throw new Error("down"); });
     expect(state.messages.at(-1)!.text).toContain("couldn't reach the AI");
   });
+
+  it("handles settings and common requests without the AI", async () => {
+    const state = defaultState();
+    const never = async () => { throw new Error("AI should not be called"); };
+    await chat(state, "S", "I can only study until 9 PM", never);
+    expect(state.prefs).toMatchObject({ weekdayEnd: 21 * 60 });
+    expect(state.messages.at(-1)).toMatchObject({ card: "week", controls: "hours" });
+    await chat(state, "S", "no studying on sundays", never);
+    expect(state.prefs.offWeekdays).toEqual([0]);
+    await chat(state, "S", "15 minute breaks", never);
+    expect(state.prefs.breakMinutes).toBe(15);
+    await chat(state, "S", "find my tests in 2 weeks", never);
+    expect(state.messages.at(-1)?.card).toBe("connect"); // not connected yet
+  });
 });
