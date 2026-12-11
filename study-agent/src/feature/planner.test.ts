@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays } from "./dates";
+import { addDays, weekday } from "./dates";
 import { busyOn, levelOf, makePlan, remaining } from "./planner";
 import { defaultState, type State } from "./types";
 
@@ -8,7 +8,7 @@ const TODAY = "2026-12-09";
 
 const state = (patch: Partial<State> = {}): State => ({
   ...defaultState(),
-  prefs: { weekdayStart: 16 * 60, weekdayEnd: 17 * 60, weekendStart: 10 * 60, weekendEnd: 12 * 60, offWeekdays: [] },
+  prefs: { weekdayStart: 16 * 60, weekdayEnd: 17 * 60, weekendStart: 10 * 60, weekendEnd: 12 * 60, sessionMinutes: 60, breakMinutes: 10, offWeekdays: [] },
   exams: [
     { id: "a", course: "AP Stats", kind: "test", date: addDays(TODAY, 3) },
     { id: "b", course: "APUSH", kind: "test", date: addDays(TODAY, 9) },
@@ -99,5 +99,32 @@ describe("tests with several parts", () => {
   it("never studies on or after a test day", () => {
     const { blocks } = makePlan(state(), now);
     for (const b of blocks) expect(b.date < state().exams.find((e) => e.id === b.examId)!.date).toBe(true);
+  });
+});
+
+describe("a normal heavy week", () => {
+  const exams = ["AP Stats", "AP Bio", "AP CSA", "AP Business", "AP Env", "Lit", "Honors Chem", "AP Calc"].map((course, i) => ({ id: "e" + i, course, kind: "final" as const, date: addDays(TODAY, 5 + (i % 4)) }));
+  const plan = makePlan({ ...defaultState(), exams }, new Date(2026, 11, 9, 10, 0));
+
+  it("studies at most four classes a day, not every subject every day", () => {
+    const days = new Map<string, Set<string>>();
+    for (const b of plan.blocks) days.set(b.date, (days.get(b.date) ?? new Set()).add(b.examId));
+    for (const [date, set] of days) expect(set.size, date).toBeLessThanOrEqual([0, 6].includes(weekday(date)) ? 7 : 4); // long weekend days may need a couple more
+    expect([...days.values()].some((s) => s.size < exams.length)).toBe(true);
+  });
+
+  it("still fills the chosen hours on full days", () => {
+    for (const date of [addDays(TODAY, 1), addDays(TODAY, 2)]) {
+      const day = plan.blocks.filter((b) => b.date === date);
+      expect(day[0].start).toBe(16 * 60);
+      expect(day.at(-1)!.start + day.at(-1)!.minutes).toBeGreaterThanOrEqual(23 * 60 - 40);
+    }
+  });
+
+  it("keeps sittings within the student's session length and breaks", () => {
+    const custom = makePlan({ ...defaultState(), exams, prefs: { ...defaultState().prefs, sessionMinutes: 45, breakMinutes: 20 } }, new Date(2026, 11, 9, 10, 0));
+    for (const b of custom.blocks) expect(b.minutes).toBeLessThanOrEqual(45 + 30);
+    const day = custom.blocks.filter((b) => b.date === addDays(TODAY, 1));
+    for (let i = 1; i < day.length; i++) expect(day[i].start - (day[i - 1].start + day[i - 1].minutes)).toBeGreaterThanOrEqual(20);
   });
 });

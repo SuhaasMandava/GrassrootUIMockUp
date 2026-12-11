@@ -26,7 +26,7 @@ function scenario(seed: number) {
     ...defaultState(),
     exams,
     busy,
-    prefs: { weekdayStart: startA, weekdayEnd: startA + 30 + pick(600), weekendStart: startB, weekendEnd: startB + 30 + pick(700), offWeekdays: r() < 0.3 ? [pick(7)] : [] },
+    prefs: { weekdayStart: startA, weekdayEnd: startA + 30 + pick(600), weekendStart: startB, weekendEnd: startB + 30 + pick(700), sessionMinutes: 30 + pick(4) * 30, breakMinutes: 5 + pick(5) * 5, offWeekdays: r() < 0.3 ? [pick(7)] : [] },
     skips: exams.length && r() < 0.3 ? [{ examId: exams[0].id, date: addDays(today, pick(5)) }] : [],
   };
   return { state, now, today };

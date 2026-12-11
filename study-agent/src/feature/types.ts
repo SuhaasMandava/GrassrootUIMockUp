@@ -37,6 +37,8 @@ export interface Prefs {
   weekdayEnd: number;
   weekendStart: number;
   weekendEnd: number;
+  sessionMinutes: number; // longest stretch of study before a break
+  breakMinutes: number; // break between stretches
   offWeekdays: number[]; // 0 = Sunday
 }
 
@@ -69,7 +71,7 @@ export const defaultState = (): State => ({
   exams: [],
   busy: [],
   // Assume a busy student: 4 PM to 11 PM on school days, most of the day on weekends.
-  prefs: { weekdayStart: 16 * 60, weekdayEnd: 23 * 60, weekendStart: 10 * 60, weekendEnd: 23 * 60, offWeekdays: [] },
+  prefs: { weekdayStart: 16 * 60, weekdayEnd: 23 * 60, weekendStart: 10 * 60, weekendEnd: 23 * 60, sessionMinutes: 60, breakMinutes: 10, offWeekdays: [] },
   done: [],
   pinned: [],
   skips: [],
@@ -90,6 +92,8 @@ export function fixPrefs(p: Partial<Prefs> & { latestEnd?: number }): Prefs {
     weekdayEnd: p.weekdayEnd ?? p.latestEnd ?? d.weekdayEnd,
     weekendStart: p.weekendStart ?? d.weekendStart,
     weekendEnd: p.weekendEnd ?? p.latestEnd ?? d.weekendEnd,
+    sessionMinutes: p.sessionMinutes ?? d.sessionMinutes,
+    breakMinutes: p.breakMinutes ?? d.breakMinutes,
     offWeekdays: p.offWeekdays ?? [],
   };
 }
