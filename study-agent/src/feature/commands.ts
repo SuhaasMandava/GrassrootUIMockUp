@@ -149,7 +149,7 @@ export function runCommand(state: State, input: string): CommandResult | undefin
     const parts: string[] = [];
     if (ses) {
       const n = Number(ses[1] ?? ses[2] ?? ses[3]);
-      p.sessionMinutes = Math.max(25, Math.min(120, Math.round(n / 5) * 5));
+      p.sessionMinutes = Math.max(5, Math.min(90, Math.round(n / 5) * 5));
       parts.push(`${p.sessionMinutes}-minute study stretches`);
     }
     if (brk) {
@@ -168,11 +168,11 @@ export function runCommand(state: State, input: string): CommandResult | undefin
     return done(state, `Done. Breaks are now ${p.breakMinutes} minutes.`);
   }
   if (/\b(shorter)\s+(sessions?|stretch)/.test(text)) {
-    p.sessionMinutes = Math.max(25, p.sessionMinutes - 15);
+    p.sessionMinutes = Math.max(5, p.sessionMinutes - 15);
     return done(state, `Done. Study stretches are now ${p.sessionMinutes} minutes.`);
   }
   if (/\b(longer)\s+(sessions?|stretch)/.test(text)) {
-    p.sessionMinutes = Math.min(120, p.sessionMinutes + 15);
+    p.sessionMinutes = Math.min(90, p.sessionMinutes + 15);
     return done(state, `Done. Study stretches are now ${p.sessionMinutes} minutes.`);
   }
   return undefined;

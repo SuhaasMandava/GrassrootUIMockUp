@@ -48,7 +48,7 @@ function Sliders({ prefs, onChange }: { prefs: Prefs; onChange: (p: Prefs) => vo
     <div className="sa-card">
       <Range label="Weekdays" from={prefs.weekdayStart} to={prefs.weekdayEnd} setFrom={(n) => set({ weekdayStart: n })} setTo={(n) => set({ weekdayEnd: n })} />
       <Range label="Weekends" from={prefs.weekendStart} to={prefs.weekendEnd} setFrom={(n) => set({ weekendStart: n })} setTo={(n) => set({ weekendEnd: n })} />
-      <Single label="Study stretch" value={prefs.sessionMinutes} min={25} max={120} step={5} unit="min" onChange={(n) => set({ sessionMinutes: n })} />
+      <Single label="Study stretch" value={prefs.sessionMinutes} min={5} max={90} step={5} unit="min" onChange={(n) => set({ sessionMinutes: n })} />
       <Single label="Break after each stretch" value={prefs.breakMinutes} min={5} max={30} step={5} unit="min" onChange={(n) => set({ breakMinutes: n })} />
     </div>
   );

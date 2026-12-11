@@ -17,7 +17,7 @@ export const levelOf = (course: string): Level => (/\bAP\b|\bIB\b|\bdual enrollm
 const HORIZON = 14;
 const BUFFER = 10; // clearance around busy time and pinned blocks
 const MAX_PER_DAY = 4; // most classes studied in one day, so no day feels like cramming
-const MIN_BLOCK = 25; // shortest sitting
+const MIN_BLOCK = 25; // shortest sitting, unless the student picks a shorter stretch
 const EXTRA = 1; // extra practice allowed beyond the estimate, as a share of it
 
 export interface Coverage {
@@ -78,7 +78,7 @@ export function makePlan(state: State, now: Date): Plan {
     let cursor = from;
     if (i === 0) cursor = Math.max(cursor, Math.ceil((nowMin + 5) / 5) * 5);
     const usedToday = new Set(fixed.map((b) => b.examId));
-    const session = prefs.sessionMinutes, rest = prefs.breakMinutes;
+    const session = prefs.sessionMinutes, rest = prefs.breakMinutes, minBlock = Math.min(MIN_BLOCK, session);
 
     // Pick today's classes: not every subject every day. Closest deadlines first, then the ones studied least recently.
     const dayEligible = exams.filter((e) => lastDay(e) > date && need.get(e.id)! > 0 && !state.skips.some((s) => s.examId === e.id && s.date === date));
@@ -96,7 +96,7 @@ export function makePlan(state: State, now: Date): Plan {
     const focus = new Set([...urgent, ...[...pool].filter((e) => !urgent.includes(e)).sort((a, b) => rank(b) - rank(a) || a.id.localeCompare(b.id))].slice(0, Math.max(perDay, urgent.length)).map((e) => e.id));
 
     // Fill the window from start to end.
-    while (until - cursor >= MIN_BLOCK) {
+    while (until - cursor >= minBlock) {
       const eligible = exams.filter((e) => lastDay(e) > date && need.get(e.id)! > 0 && !state.skips.some((s) => s.examId === e.id && s.date === date));
       // Extra practice only starts once every class has reached its estimate.
       const short = eligible.filter((e) => need.get(e.id)! > total.get(e.id)! - base.get(e.id)!);
@@ -119,11 +119,11 @@ export function makePlan(state: State, now: Date): Plan {
       // Short windows: shrink the stretch so each of today's classes still gets a turn.
       const waiting = open.filter((e) => !usedToday.has(e.id)).length;
       const turns = Math.max(1, Math.min(waiting, perDay));
-      const stretch = Math.min(session, Math.max(MIN_BLOCK, Math.floor((room - rest * (turns - 1)) / turns)));
+      const stretch = Math.min(session, Math.max(minBlock, Math.floor((room - rest * (turns - 1)) / turns)));
       let minutes = Math.floor(Math.min(stretch, room, need.get(exam.id)!) / 5) * 5;
-      if (minutes < MIN_BLOCK) minutes = Math.min(MIN_BLOCK, Math.floor(room / 5) * 5);
+      if (minutes < minBlock) minutes = Math.min(minBlock, Math.floor(room / 5) * 5);
       let clash = taken.find(([s, e]) => cursor < e + BUFFER && cursor + minutes > s - BUFFER);
-      if (clash && clash[0] - BUFFER - cursor >= MIN_BLOCK) {
+      if (clash && clash[0] - BUFFER - cursor >= minBlock) {
         // Use the gap before the busy time instead of skipping it.
         minutes = Math.floor((clash[0] - BUFFER - cursor) / 5) * 5;
         clash = taken.find(([s, e]) => cursor < e + BUFFER && cursor + minutes > s - BUFFER);

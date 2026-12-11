@@ -92,7 +92,7 @@ export function fixPrefs(p: Partial<Prefs> & { latestEnd?: number }): Prefs {
     weekdayEnd: p.weekdayEnd ?? p.latestEnd ?? d.weekdayEnd,
     weekendStart: p.weekendStart ?? d.weekendStart,
     weekendEnd: p.weekendEnd ?? p.latestEnd ?? d.weekendEnd,
-    sessionMinutes: p.sessionMinutes ?? d.sessionMinutes,
+    sessionMinutes: Math.max(5, Math.min(90, p.sessionMinutes ?? d.sessionMinutes)),
     breakMinutes: p.breakMinutes ?? d.breakMinutes,
     offWeekdays: p.offWeekdays ?? [],
   };

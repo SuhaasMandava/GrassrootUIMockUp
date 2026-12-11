@@ -23,7 +23,7 @@ export async function POST(req: Request) {
         p.weekendStart = t(times.weekendStart, p.weekendStart);
         p.weekendEnd = Math.max(t(times.weekendEnd, p.weekendEnd), p.weekendStart + 30);
         const n = (v: unknown, lo: number, hi: number, fallback: number) => (Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Math.round(Number(v) / 5) * 5)) : fallback);
-        p.sessionMinutes = n(times.sessionMinutes, 25, 120, p.sessionMinutes);
+        p.sessionMinutes = n(times.sessionMinutes, 5, 90, p.sessionMinutes);
         p.breakMinutes = n(times.breakMinutes, 5, 30, p.breakMinutes);
       }
       else if (type === "clearCalendar") {
