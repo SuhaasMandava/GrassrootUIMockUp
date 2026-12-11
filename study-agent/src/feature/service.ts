@@ -1,5 +1,5 @@
 // Everything that changes state goes through here, from chat tools and from buttons.
-import { googleBusy, googleEvents, writeBlocks } from "../adapters/google";
+import { clearStudyCalendar, googleBusy, googleEvents, writeBlocks } from "../adapters/google";
 import { clock, dayLabel, toDate } from "./dates";
 import { detectExams, type Found } from "./detect";
 import { makePlan } from "./planner";
@@ -28,6 +28,14 @@ export async function sync(state: State, now = new Date()) {
   await writeBlocks(state, blocks, now);
   state.google!.sync = true;
   log(state, "calendar_synced", { blocks: blocks.length });
+}
+
+/** Removes all study sessions from Google Calendar and stops syncing. */
+export async function clearCalendar(state: State) {
+  const n = await clearStudyCalendar(state);
+  state.google!.sync = false;
+  log(state, "calendar_cleared", { events: n });
+  return n;
 }
 
 const describe = (b: Block) => `${b.course} ${dayLabel(b.date)} at ${clock(b.start)}`;

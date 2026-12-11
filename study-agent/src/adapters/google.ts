@@ -128,3 +128,19 @@ export async function writeBlocks(state: State, blocks: Block[], now: Date) {
     });
   }
 }
+
+/** Deletes every event in the "Grassroot Study" calendar (past and future). Never touches other calendars. Returns how many. */
+export async function clearStudyCalendar(state: State) {
+  if (!state.google?.calendarId) return 0;
+  const api = await client(state);
+  const base = `/calendars/${encodeURIComponent(state.google.calendarId)}/events`;
+  const ids: string[] = [];
+  let page = "";
+  do {
+    const data = await api(`${base}?maxResults=250&singleEvents=true${page && `&pageToken=${page}`}`);
+    ids.push(...data.items.map((e: { id: string }) => e.id));
+    page = data.nextPageToken ?? "";
+  } while (page);
+  for (const id of ids) await api(`${base}/${id}`, "DELETE");
+  return ids.length;
+}
