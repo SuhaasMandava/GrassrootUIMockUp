@@ -72,18 +72,20 @@ function Card({ type, view, act, busy, range, setRange }: { type: CardType; view
   if (type === "connect")
     return (
       <div className="sa-card">
-        <b>Google Calendar</b>
+        <b>Google Calendar{view.google.connected && <span className="sa-ok"> · Connected</span>}</b>
         {view.google.connected ? (
           <>
-            <p className="sa-mut">Connected. Blocks go in a separate “Grassroot Study” calendar.</p>
-            <div className="sa-row" role="group" aria-label="How far ahead to look for tests">
+            <div className="sa-seg" role="group" aria-label="How far ahead to look for tests">
               {[7, 14, 30].map((n) => (
-                <button key={n} className={range === n ? "sa-btn" : "sa-ghost"} aria-pressed={range === n} onClick={() => setRange(n)}>{n === 7 ? "1 week" : n === 14 ? "2 weeks" : "1 month"}</button>
+                <button key={n} aria-pressed={range === n} onClick={() => setRange(n)}>{n === 7 ? "1 week" : n === 14 ? "2 weeks" : "1 month"}</button>
               ))}
             </div>
-            <button className="sa-btn" disabled={busy} onClick={() => act("import", undefined, range)}>Find tests in the next {range} days</button>
-            <button className="sa-btn" disabled={busy} onClick={() => act("sync")}>{view.google.sync ? "Sync again" : "Add study blocks to my calendar"}</button>
-            <button className="sa-ghost" disabled={busy} onClick={() => act("disconnect")}>Disconnect</button>
+            <button className="sa-btn sa-wide" disabled={busy} onClick={() => act("import", undefined, range)}>Find my tests</button>
+            <div className="sa-links">
+              <button disabled={busy} onClick={() => act("sync")}>{view.google.sync ? "Sync study blocks" : "Add study blocks to calendar"}</button>
+              <button disabled={busy} onClick={() => confirm("Delete every Grassroot study session from your Google Calendar?") && act("clearCalendar")}>Delete study blocks</button>
+              <button disabled={busy} onClick={() => act("disconnect")}>Disconnect</button>
+            </div>
           </>
         ) : view.google.configured ? (
           <>
