@@ -1,8 +1,8 @@
 "use client";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { addDays, clock, dayLabel, toDate } from "../dates";
-import { busyOn } from "../planner";
-import type { CardType } from "../types";
+import { busyOn, makePlan } from "../planner";
+import { defaultState, type CardType, type Prefs } from "../types";
 import type { View } from "../view";
 import "./study-agent.css";
 
@@ -13,13 +13,17 @@ const hours = (m: number) => {
 };
 
 const STEP = 30, LOW = 6 * 60, HIGH = 24 * 60;
+const span = (m: number) => {
+  const h = Math.round((m / 60) * 2) / 2;
+  return `${h} ${h === 1 ? "hr" : "hrs"}`;
+};
 const at = (m: number) => clock(m % (24 * 60));
 
 function Range({ label, from, to, setFrom, setTo }: { label: string; from: number; to: number; setFrom: (n: number) => void; setTo: (n: number) => void }) {
   const pct = (n: number) => ((n - LOW) / (HIGH - LOW)) * 100;
   return (
     <div className="sa-slide">
-      <span>{label}: <b>{at(from)} – {at(to)}</b></span>
+      <span>{label}: <b>{at(from)} – {at(to)}</b> <span className="sa-hrs">· {span(to - from)}</span></span>
       <div className="sa-dual" style={{ ["--a" as string]: pct(from) + "%", ["--b" as string]: pct(to) + "%" }}>
         <input type="range" aria-label={label + " start"} min={LOW} max={HIGH} step={STEP} value={from} onChange={(e) => setFrom(Math.min(+e.target.value, to - STEP))} />
         <input type="range" aria-label={label + " end"} min={LOW} max={HIGH} step={STEP} value={to} onChange={(e) => setTo(Math.max(+e.target.value, from + STEP))} />
@@ -28,22 +32,24 @@ function Range({ label, from, to, setFrom, setTo }: { label: string; from: numbe
   );
 }
 
-function Sliders({ view, act }: { view: View; act: Act }) {
-  const p = view.prefs;
-  const [wd, setWd] = useState<[number, number]>([p.weekdayStart, p.weekdayEnd]);
-  const [we, setWe] = useState<[number, number]>([p.weekendStart, p.weekendEnd]);
-  // Update the plan as soon as the handles move (a short pause lets a drag settle).
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) { first.current = false; return; }
-    const t = setTimeout(() => act("hours", undefined, undefined, { weekdayStart: wd[0], weekdayEnd: wd[1], weekendStart: we[0], weekendEnd: we[1] }), 150);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wd, we]);
+function Single({ label, value, min, max, step, unit, onChange }: { label: string; value: number; min: number; max: number; step: number; unit: string; onChange: (n: number) => void }) {
+  return (
+    <label className="sa-slide">
+      <span>{label}: <b>{value} {unit}</b></span>
+      <input className="sa-one" type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(+e.target.value)} />
+    </label>
+  );
+}
+
+/** Changes show in the plan at once; the parent saves them a moment later. */
+function Sliders({ prefs, onChange }: { prefs: Prefs; onChange: (p: Prefs) => void }) {
+  const set = (patch: Partial<Prefs>) => onChange({ ...prefs, ...patch });
   return (
     <div className="sa-card">
-      <Range label="Weekdays" from={wd[0]} to={wd[1]} setFrom={(n) => setWd([n, wd[1]])} setTo={(n) => setWd([wd[0], n])} />
-      <Range label="Weekends" from={we[0]} to={we[1]} setFrom={(n) => setWe([n, we[1]])} setTo={(n) => setWe([we[0], n])} />
+      <Range label="Weekdays" from={prefs.weekdayStart} to={prefs.weekdayEnd} setFrom={(n) => set({ weekdayStart: n })} setTo={(n) => set({ weekdayEnd: n })} />
+      <Range label="Weekends" from={prefs.weekendStart} to={prefs.weekendEnd} setFrom={(n) => set({ weekendStart: n })} setTo={(n) => set({ weekendEnd: n })} />
+      <Single label="Study stretch" value={prefs.sessionMinutes} min={25} max={120} step={5} unit="min" onChange={(n) => set({ sessionMinutes: n })} />
+      <Single label="Break after each stretch" value={prefs.breakMinutes} min={5} max={30} step={5} unit="min" onChange={(n) => set({ breakMinutes: n })} />
     </div>
   );
 }
@@ -124,6 +130,7 @@ function Card({ type, view, act, busy, range, setRange }: { type: CardType; view
                 <div><b>{b.course}</b><div className="sa-mut">{clock(b.start)} · {b.minutes} min</div></div>
                 {b.status === "done" ? <span className="sa-mut sa-end">Done</span> : (
                   <span className="sa-end">
+                    <a className="sa-start" href={view.links[b.course]} target="_blank" rel="noopener noreferrer">Start now</a>
                     {date === today && <button className="sa-btn" disabled={busy} onClick={() => act("done", b.id)}>Done</button>}
                     <button className="sa-ghost" disabled={busy} onClick={() => act("skip", b.id)}>Skip</button>
                   </span>
@@ -141,7 +148,8 @@ function Card({ type, view, act, busy, range, setRange }: { type: CardType; view
 }
 
 export function StudyAgent({ apiBase = "/api/scheduler" }: { apiBase?: string }) {
-  const [view, setView] = useState<View>();
+  const [raw, setView] = useState<View>();
+  const [draft, setDraft] = useState<Prefs>(); // slider changes not saved yet
   const [input, setInput] = useState("");
   const [pending, setPending] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -165,6 +173,29 @@ export function StudyAgent({ apiBase = "/api/scheduler" }: { apiBase?: string })
   }
 
   useEffect(() => { request("/state"); }, []);
+
+  // The planner is plain code, so the plan is rebuilt here the instant a slider moves. The server copy follows.
+  const view = useMemo(() => {
+    if (!raw) return undefined;
+    const prefs = draft ?? raw.prefs;
+    const plan = makePlan({ ...defaultState(), exams: raw.exams, busy: raw.busy, done: raw.done, pinned: raw.pinned, skips: raw.skips, prefs }, new Date());
+    return { ...raw, prefs, blocks: plan.blocks, coverage: plan.coverage, atRisk: plan.atRisk };
+  }, [raw, draft]);
+
+  const saved = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!draft) return;
+    const body = JSON.stringify(draft);
+    if (body === saved.current) return;
+    const t = setTimeout(async () => {
+      saved.current = body;
+      await request("/action", { type: "hours", ...draft });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [draft]);
+  useEffect(() => {
+    if (draft && raw && JSON.stringify(raw.prefs) === JSON.stringify(draft)) setDraft(undefined);
+  }, [raw, draft]);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [view?.messages.length, pending, pinned]);
 
   async function send(text: string) {
@@ -195,7 +226,7 @@ export function StudyAgent({ apiBase = "/api/scheduler" }: { apiBase?: string })
         {view.messages.map((m, i) => (
           <div key={i} className="sa-turn">
             {m.role === "user" ? <div className="sa-msg sa-me">{m.text}</div> : <div className="sa-bot"><img className="sa-sloth" src="/sloth-avatar.png" alt="" width={36} height={36} /><div className="sa-msg">{m.text}</div></div>}
-            {m.controls === "hours" && i === view.messages.map((x) => x.controls).lastIndexOf("hours") && <Sliders view={view} act={act} />}
+            {m.controls === "hours" && i === view.messages.map((x) => x.controls).lastIndexOf("hours") && <Sliders prefs={view.prefs} onChange={setDraft} />}
             {m.card && latest.get(m.card) === i && <Card type={m.card} view={view} act={act} busy={busy} range={range} setRange={setRange} />}
           </div>
         ))}

@@ -48,3 +48,6 @@
 .sa-links{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
 .sa-links button{background:none;border:0;padding:4px 0;font-size:14px;color:var(--g);text-decoration:underline}
 .sa-links button:nth-child(2){color:#b42318}.sa-links button:last-child{color:var(--mut)}
+.sa-start{background:var(--g);color:#fff;border-radius:99px;padding:5px 12px;font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap}.sa-start:hover{background:var(--g2)}
+.sa-hrs{color:var(--g);font-weight:700}
+.sa-one{width:100%;accent-color:var(--g)}
