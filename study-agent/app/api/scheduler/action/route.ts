@@ -1,0 +1,35 @@
+import { getCurrentUser } from "../../../../src/adapters/auth";
+import { updateState } from "../../../../src/adapters/db";
+import { CHANGE_REPLIES, finishBlock, importSummary, importTests, removeExam, skipBlock, sync } from "../../../../src/feature/service";
+import { defaultState, fixPrefs } from "../../../../src/feature/types";
+import { view } from "../../../../src/feature/view";
+
+export async function POST(req: Request) {
+  if (!req.headers.get("content-type")?.startsWith("application/json")) return Response.json({ error: "JSON only" }, { status: 415 });
+  const { type, id, days, ...times } = await req.json();
+  const user = await getCurrentUser();
+  try {
+    return Response.json(await updateState(user.id, async (state) => {
+      if (type === "done") await finishBlock(state, id);
+      else if (type === "skip") await skipBlock(state, id);
+      else if (type === "removeExam") removeExam(state, id);
+      else if (type === "import") state.messages.push({ role: "assistant", text: importSummary(await importTests(state, days), days), card: "week", replies: CHANGE_REPLIES, controls: "hours" });
+      else if (type === "hours") {
+        const t = (n: unknown, fallback: number) => (Number.isFinite(Number(n)) ? Math.max(0, Math.min(24 * 60, Math.round(Number(n) / 30) * 30)) : fallback);
+        const p = (state.prefs = fixPrefs(state.prefs));
+        p.weekdayStart = t(times.weekdayStart, p.weekdayStart);
+        p.weekdayEnd = Math.max(t(times.weekdayEnd, p.weekdayEnd), p.weekdayStart + 30);
+        p.weekendStart = t(times.weekendStart, p.weekendStart);
+        p.weekendEnd = Math.max(t(times.weekendEnd, p.weekendEnd), p.weekendStart + 30);
+      }
+      else if (type === "sync") await sync(state);
+      else if (type === "disconnect") delete state.google;
+      else if (type === "reset") Object.assign(state, defaultState(), { google: state.google });
+      else throw new Error("unknown action");
+      if (state.google?.sync && ["done", "skip", "removeExam", "reset", "import", "hours"].includes(type)) await sync(state).catch(() => {});
+      return view(state);
+    }));
+  } catch (e) {
+    return Response.json({ error: e instanceof Error ? e.message : "failed" }, { status: 400 });
+  }
+}
