@@ -1,5 +1,6 @@
 // What the UI is allowed to see (never tokens).
 import { googleConfigured } from "../adapters/google";
+import { courseUrl } from "../adapters/links";
 import { makePlan } from "./planner";
 import { withCalendar } from "./service";
 import { fixPrefs, type State } from "./types";
@@ -13,7 +14,11 @@ export async function view(state: State) {
     exams: [...state.exams].sort((a, b) => a.date.localeCompare(b.date)),
     busy: merged.busy,
     blocks,
+    links: Object.fromEntries([...new Set(blocks.map((b) => b.course))].map((c) => [c, courseUrl(c)])),
     prefs: fixPrefs(state.prefs),
+    done: state.done,
+    pinned: state.pinned,
+    skips: state.skips,
     atRisk,
     coverage,
     google: { configured: googleConfigured(), connected: !!state.google, sync: !!state.google?.sync },

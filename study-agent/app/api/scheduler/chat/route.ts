@@ -1,5 +1,6 @@
 import { getCurrentUser } from "../../../../src/adapters/auth";
 import { updateState } from "../../../../src/adapters/db";
+import { syncSoon } from "../../../../src/adapters/syncQueue";
 import { chat } from "../../../../src/feature/agent";
 import { view } from "../../../../src/feature/view";
 
@@ -11,6 +12,7 @@ export async function POST(req: Request) {
   const user = await getCurrentUser();
   return Response.json(await updateState(user.id, async (state) => {
     await chat(state, user.name, text.trim().slice(0, 4000));
+    if (state.google?.sync) syncSoon(user.id);
     return view(state);
   }));
 }

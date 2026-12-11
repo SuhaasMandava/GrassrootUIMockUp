@@ -1,5 +1,6 @@
 import { getCurrentUser } from "../../../../src/adapters/auth";
 import { updateState } from "../../../../src/adapters/db";
+import { syncSoon } from "../../../../src/adapters/syncQueue";
 import { CHANGE_REPLIES, clearCalendar, finishBlock, importSummary, importTests, removeExam, skipBlock, sync } from "../../../../src/feature/service";
 import { defaultState, fixPrefs } from "../../../../src/feature/types";
 import { view } from "../../../../src/feature/view";
@@ -21,6 +22,9 @@ export async function POST(req: Request) {
         p.weekdayEnd = Math.max(t(times.weekdayEnd, p.weekdayEnd), p.weekdayStart + 30);
         p.weekendStart = t(times.weekendStart, p.weekendStart);
         p.weekendEnd = Math.max(t(times.weekendEnd, p.weekendEnd), p.weekendStart + 30);
+        const n = (v: unknown, lo: number, hi: number, fallback: number) => (Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Math.round(Number(v) / 5) * 5)) : fallback);
+        p.sessionMinutes = n(times.sessionMinutes, 25, 120, p.sessionMinutes);
+        p.breakMinutes = n(times.breakMinutes, 5, 30, p.breakMinutes);
       }
       else if (type === "clearCalendar") {
         if (!state.google) throw new Error("Google Calendar is not connected");
@@ -29,9 +33,9 @@ export async function POST(req: Request) {
       }
       else if (type === "sync") await sync(state);
       else if (type === "disconnect") delete state.google;
-      else if (type === "reset") Object.assign(state, defaultState(), { google: state.google });
+      else if (type === "reset") Object.assign(state, defaultState(), { google: state.google && { ...state.google, sync: false } });
       else throw new Error("unknown action");
-      if (state.google?.sync && ["done", "skip", "removeExam", "reset", "import", "hours"].includes(type)) await sync(state).catch(() => {});
+      if (state.google?.sync && ["done", "skip", "removeExam", "reset", "import", "hours"].includes(type)) syncSoon(user.id);
       return view(state);
     }));
   } catch (e) {

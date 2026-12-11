@@ -1,4 +1,5 @@
 // Google Calendar: reads free/busy and event titles (to find tests), writes only to its own "Grassroot Study" calendar.
+import { courseUrl } from "./links";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { addDays, parseDate, toDate } from "../feature/dates";
 import type { Block, Busy, State } from "../feature/types";
@@ -60,7 +61,7 @@ async function client(state: State) {
       if (method === "DELETE" && (res.status === 404 || res.status === 410)) return undefined; // already gone
       const text = await res.text();
       // Google signals "too fast" with 429, or 403 with a rate-limit reason. Wait and try again.
-      if ((res.status === 429 || (res.status === 403 && /rate|quota/i.test(text))) && attempt < 4) {
+      if ((res.status === 429 || (res.status === 403 && /rate|quota|limit/i.test(text))) && attempt < 4) {
         await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
         continue;
       }
@@ -137,6 +138,8 @@ export async function writeBlocks(state: State, blocks: Block[], now: Date) {
   for (const b of blocks.filter((b) => b.status === "planned")) {
     await api(base, "POST", {
       summary: `Study: ${b.course} (${b.minutes} min)`,
+      description: `Continue studying ${b.course} on Grassroot Academy:\n${courseUrl(b.course)}`,
+      source: { title: `Continue studying ${b.course}`, url: courseUrl(b.course) },
       start: at(b.date, b.start),
       end: at(b.date, b.start + b.minutes),
       reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 10 }] },
