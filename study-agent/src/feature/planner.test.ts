@@ -87,3 +87,17 @@ describe("makePlan", () => {
     expect(blocks.every((b) => b.start >= 16 * 60 || b.date === TODAY || b.start >= 10 * 60)).toBe(true);
   });
 });
+
+describe("tests with several parts", () => {
+  it("keeps studying between the parts but never after the last one", () => {
+    const exam = { id: "p", course: "AP Precalculus", kind: "ap" as const, date: addDays(TODAY, 3), lastDate: addDays(TODAY, 4) };
+    const { blocks } = makePlan({ ...defaultState(), exams: [exam] }, now);
+    expect(blocks.some((b) => b.date === addDays(TODAY, 3))).toBe(true); // evening after the first part
+    expect(blocks.some((b) => b.date >= addDays(TODAY, 4))).toBe(false);
+  });
+
+  it("never studies on or after a test day", () => {
+    const { blocks } = makePlan(state(), now);
+    for (const b of blocks) expect(b.date < state().exams.find((e) => e.id === b.examId)!.date).toBe(true);
+  });
+});

@@ -6,6 +6,7 @@ export interface Exam {
   kind: ExamKind;
   date: string; // YYYY-MM-DD
   topics?: string;
+  lastDate?: string; // final part of a test spread over several days (YYYY-MM-DD)
   readiness?: number; // 0-100, self-rated or from tutor results
 }
 

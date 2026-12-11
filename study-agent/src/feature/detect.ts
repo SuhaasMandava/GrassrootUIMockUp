@@ -3,7 +3,7 @@ import { dayLabel, daysBetween } from "./dates";
 import type { ExamKind } from "./types";
 
 export interface CalendarEvent { id: string; title: string; date: string }
-export interface Found { id: string; course: string; kind: ExamKind; date: string; topics?: string }
+export interface Found { id: string; course: string; kind: ExamKind; date: string; topics?: string; lastDate?: string }
 interface Piece extends Found { name: string; part: string }
 
 const WORDS = String.raw`mid-?terms?|finals?|exams?|tests?|quiz(?:zes|es|ez)?|assessments?`;
@@ -50,6 +50,7 @@ export function detectExams(events: CalendarEvent[]): Found[] {
       const list = parts.get(target)!;
       const label = `${p.part} ${dayLabel(p.date)}`;
       if (!list.includes(label)) list.push(label);
+      if (p.date > (target.lastDate ?? target.date)) target.lastDate = p.date;
     }
   }
   for (const f of out) {
