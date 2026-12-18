@@ -8,6 +8,10 @@ export interface Exam {
   topics?: string;
   lastDate?: string; // final part of a test spread over several days (YYYY-MM-DD)
   readiness?: number; // 0-100, self-rated or from tutor results
+  // Open-ended prep such as the SAT: study only between these days, toward a total number of hours.
+  studyFrom?: string; // YYYY-MM-DD
+  studyUntil?: string; // YYYY-MM-DD, last day to study
+  goalHours?: number;
 }
 
 /** Times are minutes from midnight, local. */

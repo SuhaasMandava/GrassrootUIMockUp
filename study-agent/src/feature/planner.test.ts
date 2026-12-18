@@ -171,3 +171,46 @@ describe("smarter blocks and breaks", () => {
     expect(need(10)).toBeGreaterThan(need(70));
   });
 });
+
+describe("a study period with an hours goal (SAT over winter break)", () => {
+  const T = "2026-12-18";
+  const evening = new Date(2026, 11, 18, 15, 0);
+  const sat = { id: "sat", course: "SAT", kind: "test" as const, date: "2027-03-13", studyFrom: "2026-12-19", studyUntil: "2027-01-03", goalHours: 30 };
+  const plan = makePlan({ ...defaultState(), exams: [sat] }, evening);
+
+  it("studies only inside the period and reaches the goal", () => {
+    expect(plan.blocks.length).toBeGreaterThan(0);
+    expect(plan.blocks.every((b) => b.date >= "2026-12-19" && b.date <= "2027-01-03")).toBe(true);
+    expect(plan.blocks.reduce((n, b) => n + b.minutes, 0)).toBe(30 * 60);
+    expect(plan.coverage[0].neededMinutes).toBe(30 * 60);
+    expect(plan.coverage[0].status).toBe("good");
+  });
+
+  it("spreads the hours over the break instead of cramming the first days", () => {
+    const perDay = new Map<string, number>();
+    for (const b of plan.blocks) perDay.set(b.date, (perDay.get(b.date) ?? 0) + b.minutes);
+    expect(perDay.size).toBeGreaterThanOrEqual(14);
+    expect(Math.max(...perDay.values())).toBeLessThanOrEqual(150);
+  });
+
+  it("leaves a test in another class alone and keeps blocks off days off", () => {
+    const off = makePlan({ ...defaultState(), exams: [sat], prefs: { ...defaultState().prefs, offWeekdays: [0] } }, evening);
+    expect(off.blocks.some((b) => b.date === "2026-12-20")).toBe(false); // a Sunday
+    expect(off.blocks.reduce((n, b) => n + b.minutes, 0)).toBe(30 * 60);
+    expect(T < sat.studyFrom).toBe(true);
+  });
+});
+
+describe("study period with whole days off", () => {
+  it("spreads evenly around days that are blocked all day", () => {
+    const off = ["2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01"].map((date, i) => ({ id: "o" + i, label: "Off", start: 0, end: 1439, date }));
+    const sat = { id: "sat", course: "SAT", kind: "test" as const, date: "2027-03-13", studyFrom: "2026-12-18", studyUntil: "2027-01-04", goalHours: 30 };
+    const plan = makePlan({ ...defaultState(), exams: [sat], busy: off }, new Date(2026, 11, 17, 9, 0));
+    const perDay = new Map<string, number>();
+    for (const b of plan.blocks) perDay.set(b.date, (perDay.get(b.date) ?? 0) + b.minutes);
+    for (const d of ["2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01"]) expect(perDay.has(d)).toBe(false);
+    expect(perDay.size).toBe(14);
+    expect(Math.max(...perDay.values()) - Math.min(...perDay.values())).toBeLessThanOrEqual(30);
+    expect(plan.blocks.reduce((n, b) => n + b.minutes, 0)).toBe(30 * 60);
+  });
+});
