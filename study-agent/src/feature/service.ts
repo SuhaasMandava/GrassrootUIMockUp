@@ -2,6 +2,7 @@
 import { clearStudyCalendar, googleBusy, googleEvents, writeBlocks } from "../adapters/google";
 import { clock, dayLabel, toDate } from "./dates";
 import { detectExams, type Found } from "./detect";
+import { nextQuestion } from "./questions";
 import { makePlan } from "./planner";
 import type { Block, State } from "./types";
 
@@ -104,6 +105,12 @@ export async function importTests(state: State, days: unknown = MAX_DAYS, now = 
 }
 
 /** Shown after a plan is made: invites the student to adjust it. */
+/** The next question the coach should ask, if any (decided by rules, no AI). */
+export async function followUp(state: State, now = new Date()) {
+  const { atRisk } = await planFor(state, now);
+  return nextQuestion(state, atRisk, now);
+}
+
 export const ASK_CHANGES = "I planned around 4 PM to 11 PM on school days. Drag the sliders to set the hours you can study, or tell me about days off.";
 export const CHANGE_REPLIES = ["Looks good", "No studying on Sundays", "I can only study until 9 PM"];
 
