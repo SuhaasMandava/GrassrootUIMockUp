@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { googleConfigured } from "../adapters/google";
 import { llm, type LlmMessage } from "../adapters/llm";
-import { addDays, clock, dayLabel, isDate, parseTime, toDate, weekday } from "./dates";
+import { addDays, clock, daysBetween, dayLabel, isDate, parseTime, toDate, weekday } from "./dates";
 import { busyOn } from "./planner";
 import { CHANGE_REPLIES, MAX_DAYS, changes, clampDays, finishBlock, importSummary, importTests, log, planFor, removeExam, skipBlock, sync, withCalendar } from "./service";
 import { runCommand } from "./commands";
 import { followUp } from "./service";
-import { fixPrefs, type CardType, type ExamKind, type Message, type State } from "./types";
+import { fixPrefs, type CardType, type Exam, type ExamKind, type Message, type State } from "./types";
 
 const str = { type: "string" };
 const num = { type: "number" };
@@ -18,6 +18,9 @@ export const TOOLS = [
     course: str, date: { ...str, description: "YYYY-MM-DD" },
     day: { ...str, description: "If the student named a weekday, that weekday, e.g. Monday" }, kind: { type: "string", enum: ["quiz", "test", "final", "ap"] },
     topics: str, readiness: { ...num, description: "0-100 only if the student said how ready they feel" },
+    studyFrom: { ...str, description: "YYYY-MM-DD. Only when the student wants to prepare during a limited period such as winter break (assume Dec 19 to Jan 3 unless told)" },
+    studyUntil: { ...str, description: "YYYY-MM-DD, the last day of that period" },
+    hours: { ...num, description: "Total study goal in hours for open-ended prep like the SAT or ACT (about 30 for a few months of light prep). Only with studyUntil" },
   }, ["course", "kind"]),
   tool("import_calendar_tests", "Search the Google Calendar for upcoming midterms, finals, tests and quizzes and save them. Looks ahead 7, 14 or 30 days (never more than 30).", { days: { type: "number", description: "7, 14 or 30" } }),
   tool("remove_exam", "Delete an exam.", { examId: str }, ["examId"]),
@@ -75,7 +78,17 @@ export async function runTool(state: State, name: string, args: Args, extras: Ex
         if (kind === "ap" && !/exam/i.test(course + " " + text(args.topics)) && !/^\d{4}-0[45]-/.test(date as string)) kind = "test";
         const old = state.exams.find((e) => e.course.toLowerCase() === course.toLowerCase() && e.date === date);
         const readiness = typeof args.readiness === "number" ? Math.max(0, Math.min(100, args.readiness)) : old?.readiness;
-        const exam = { id: old?.id ?? randomUUID().slice(0, 8), course, kind, date, topics: text(args.topics) || old?.topics, readiness };
+        const period: Pick<Exam, "studyFrom" | "studyUntil" | "goalHours"> = {
+          studyFrom: isDate(args.studyFrom) ? args.studyFrom : old?.studyFrom,
+          studyUntil: isDate(args.studyUntil) && args.studyUntil < date ? args.studyUntil : old?.studyUntil,
+          goalHours: typeof args.hours === "number" && args.hours > 0 ? Math.min(200, args.hours) : old?.goalHours,
+        };
+        // No goal given: about 1.5 hours for each day of the study period.
+        if (period.studyUntil && !period.goalHours) {
+          const first = period.studyFrom && period.studyFrom > today ? period.studyFrom : today;
+          period.goalHours = Math.max(10, Math.min(60, Math.round(((daysBetween(first, period.studyUntil) + 1) * 1.5) / 5) * 5));
+        }
+        const exam = { id: old?.id ?? randomUUID().slice(0, 8), course, kind, date, topics: text(args.topics) || old?.topics, readiness, ...(period.studyUntil ? period : {}) };
         state.exams = [...state.exams.filter((e) => e !== old), exam];
         extras.card ??= "tests";
         saved = `${exam.course} ${exam.kind} on ${dayLabel(exam.date)}`;
@@ -177,6 +190,7 @@ Rules:
 - After any change, say in one sentence what moved. If something is at risk, say so and offer options.
 - Tired, sick or "push it" about today: call rest_today. The planner moves the time to other days.
 - Copy dates from tool results exactly.
+- For SAT, ACT or similar prep the student wants to do only over a break, save one exam on the test date with studyFrom, studyUntil and hours. The SAT is on a Saturday. If they name only a month, use its second Saturday and say which date you used. Days they do not want to study are all-day add_busy entries.
 - Do not ask the student about study hours, how ready they feel, or adding time. The app asks those itself right after your reply.
 - Setup order: tests, then how long they study on a school night, then show the week and offer Google Calendar.
 - Use the show tool to attach cards (tests, today, week, connect) instead of listing blocks in text.

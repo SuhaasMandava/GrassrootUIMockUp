@@ -68,7 +68,7 @@ function Card({ type, view, act, busy, range, setRange }: { type: CardType; view
         {view.exams.map((e) => (
           <div className="sa-row" key={e.id}>
             <i className="sa-dot" style={{ background: color(e.id) }} />
-            <div><b>{e.course}</b><div className="sa-mut">{e.kind} · {dayLabel(e.date)}</div></div>
+            <div><b>{e.course}</b><div className="sa-mut">{e.kind} · {dayLabel(e.date)}{e.studyUntil ? ` · study ${e.studyFrom ? dayLabel(e.studyFrom) + " to " : "until "}${dayLabel(e.studyUntil)}` : ""}</div></div>
             <button className="sa-ghost" disabled={busy} onClick={() => act("removeExam", e.id)} aria-label={`Remove ${e.course}`}>Remove</button>
           </div>
         ))}
