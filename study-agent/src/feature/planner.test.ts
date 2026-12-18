@@ -128,3 +128,46 @@ describe("a normal heavy week", () => {
     for (let i = 1; i < day.length; i++) expect(day[i].start - (day[i - 1].start + day[i - 1].minutes)).toBeGreaterThanOrEqual(20);
   });
 });
+
+describe("smarter blocks and breaks", () => {
+  const T = "2026-12-09";
+  const clock = new Date(2026, 11, 9, 10, 0);
+  const two = (a: string, b: string) => state({
+    prefs: { ...defaultState().prefs, weekdayStart: 16 * 60, weekdayEnd: 23 * 60 },
+    exams: [{ id: "a", course: a, kind: "final", date: addDays(T, 6) }, { id: "b", course: b, kind: "final", date: addDays(T, 6) }],
+  });
+
+  it("puts the harder class first in the day when pressure is equal", () => {
+    const day = makePlan(two("AP Business", "AP Calculus BC"), clock).blocks.filter((b) => b.date === T);
+    expect(day[0].course).toBe("AP Calculus BC");
+  });
+
+  it("gives a hard class a full stretch and a lighter class a shorter one", () => {
+    const { blocks } = makePlan(two("AP Business", "Health"), clock);
+    const light = blocks.filter((b) => b.course === "Health" && b.date === addDays(T, 1));
+    expect(light.length).toBeGreaterThan(0);
+    expect(Math.max(...light.map((b) => b.minutes))).toBeLessThanOrEqual(60);
+    const hard = makePlan(two("AP Calculus BC", "AP Physics"), clock).blocks.filter((b) => b.date === addDays(T, 1));
+    expect(Math.max(...hard.map((b) => b.minutes))).toBe(60);
+  });
+
+  it("breaks are never shorter than the student's break and get longer after hard stretches", () => {
+    const day = makePlan(two("AP Calculus BC", "AP Physics"), clock).blocks.filter((b) => b.date === addDays(T, 1));
+    const gaps = day.slice(1).map((b, i) => b.start - (day[i].start + day[i].minutes));
+    expect(gaps.length).toBeGreaterThan(2);
+    for (const g of gaps) expect(g).toBeGreaterThanOrEqual(10);
+    expect(Math.max(...gaps)).toBeGreaterThan(10);
+  });
+
+  it("fills the rest of the window with extra sittings, each within the stretch length", () => {
+    const day = makePlan(two("AP Calculus BC", "AP Physics"), clock).blocks.filter((b) => b.date === addDays(T, 1));
+    expect(day.at(-1)!.start + day.at(-1)!.minutes).toBeGreaterThanOrEqual(23 * 60 - 40);
+    for (const b of day) expect(b.minutes).toBeLessThanOrEqual(90);
+  });
+
+  it("a test marked least ready gets more time than the same test marked most ready", () => {
+    const mk = (r: number) => state({ exams: [{ id: "a", course: "AP Statistics", kind: "final", date: addDays(T, 5), readiness: r }] });
+    const need = (r: number) => makePlan(mk(r), clock).coverage[0].neededMinutes;
+    expect(need(10)).toBeGreaterThan(need(70));
+  });
+});

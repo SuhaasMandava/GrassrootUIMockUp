@@ -42,6 +42,11 @@ describe("commands handled by code", () => {
     expect(run("shorter breaks").p.breakMinutes).toBe(5);
   });
 
+  it("adds study time on request", () => {
+    expect(run("add 1 hour on weekdays").p.weekdayEnd).toBe(24 * 60);
+    expect(run("Add 2 hours on weekends").p).toMatchObject({ weekendEnd: 24 * 60, weekdayEnd: 23 * 60 });
+  });
+
   it("acknowledges the plan without changing anything", () => {
     const { result, p } = run("Looks good");
     expect(result?.changed).toBe(false);

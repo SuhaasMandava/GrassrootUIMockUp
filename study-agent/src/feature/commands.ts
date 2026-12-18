@@ -1,5 +1,6 @@
 // Plain-English commands handled by code, so common requests never need an AI call.
 import { clock } from "./dates";
+import { applyAnswer } from "./questions";
 import { fixPrefs, type CardType, type Prefs, type State } from "./types";
 
 export interface CommandResult {
@@ -73,6 +74,17 @@ export function runCommand(state: State, input: string): CommandResult | undefin
   // Acknowledgement of the plan.
   if (/^(looks good|looks great|sounds good|that works|perfect|great|ok|okay|good|thanks|thank you|nice|all good|i'm good|im good)[.! ]*$/.test(text))
     return { text: "Great. Tap Start now on any session to jump in, or open Today to see what's next.", card: "today", changed: false };
+
+  // "add 1 hour on weekdays" works any time, not only as an answer to a question.
+  if (/^(?:please |can you |could you )?add (?:an?|\d+(?:\.\d+)?) (?:more )?hours?\b/.test(text)) {
+    const before = state.pending;
+    state.pending = { kind: "fit" };
+    const added = applyAnswer(state, text.replace(/^(?:please |can you |could you )/, ""));
+    if (added) return { text: added, card: "week", changed: true };
+    state.pending = before;
+  }
+  const answer = applyAnswer(state, text);
+  if (answer) return { text: answer, card: "week", changed: true };
 
   if (EXAM_WORDS.test(text)) return undefined; // test and quiz dates need the AI
 
@@ -149,7 +161,7 @@ export function runCommand(state: State, input: string): CommandResult | undefin
     const parts: string[] = [];
     if (ses) {
       const n = Number(ses[1] ?? ses[2] ?? ses[3]);
-      p.sessionMinutes = Math.max(5, Math.min(90, Math.round(n / 5) * 5));
+      p.sessionMinutes = Math.max(20, Math.min(120, Math.round(n / 5) * 5));
       parts.push(`${p.sessionMinutes}-minute study stretches`);
     }
     if (brk) {
@@ -168,11 +180,11 @@ export function runCommand(state: State, input: string): CommandResult | undefin
     return done(state, `Done. Breaks are now ${p.breakMinutes} minutes.`);
   }
   if (/\b(shorter)\s+(sessions?|stretch)/.test(text)) {
-    p.sessionMinutes = Math.max(5, p.sessionMinutes - 15);
+    p.sessionMinutes = Math.max(20, p.sessionMinutes - 15);
     return done(state, `Done. Study stretches are now ${p.sessionMinutes} minutes.`);
   }
   if (/\b(longer)\s+(sessions?|stretch)/.test(text)) {
-    p.sessionMinutes = Math.min(90, p.sessionMinutes + 15);
+    p.sessionMinutes = Math.min(120, p.sessionMinutes + 15);
     return done(state, `Done. Study stretches are now ${p.sessionMinutes} minutes.`);
   }
   return undefined;

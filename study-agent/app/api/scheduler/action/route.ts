@@ -1,7 +1,7 @@
 import { getCurrentUser } from "../../../../src/adapters/auth";
 import { updateState } from "../../../../src/adapters/db";
 import { syncSoon } from "../../../../src/adapters/syncQueue";
-import { CHANGE_REPLIES, clearCalendar, finishBlock, importSummary, importTests, removeExam, skipBlock, sync } from "../../../../src/feature/service";
+import { followUp, CHANGE_REPLIES, clearCalendar, finishBlock, importSummary, importTests, removeExam, skipBlock, sync } from "../../../../src/feature/service";
 import { defaultState, fixPrefs } from "../../../../src/feature/types";
 import { view } from "../../../../src/feature/view";
 
@@ -14,7 +14,11 @@ export async function POST(req: Request) {
       if (type === "done") await finishBlock(state, id);
       else if (type === "skip") await skipBlock(state, id);
       else if (type === "removeExam") removeExam(state, id);
-      else if (type === "import") state.messages.push({ role: "assistant", text: importSummary(await importTests(state, days), days), card: "week", replies: CHANGE_REPLIES, controls: "hours" });
+      else if (type === "import") {
+        state.messages.push({ role: "assistant", text: importSummary(await importTests(state, days), days), card: "week", replies: CHANGE_REPLIES, controls: "hours" });
+        const next = await followUp(state);
+        if (next) state.messages.push({ role: "assistant", ...next });
+      }
       else if (type === "hours") {
         const t = (n: unknown, fallback: number) => (Number.isFinite(Number(n)) ? Math.max(0, Math.min(24 * 60, Math.round(Number(n) / 30) * 30)) : fallback);
         const p = (state.prefs = fixPrefs(state.prefs));
@@ -23,7 +27,7 @@ export async function POST(req: Request) {
         p.weekendStart = t(times.weekendStart, p.weekendStart);
         p.weekendEnd = Math.max(t(times.weekendEnd, p.weekendEnd), p.weekendStart + 30);
         const n = (v: unknown, lo: number, hi: number, fallback: number) => (Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Math.round(Number(v) / 5) * 5)) : fallback);
-        p.sessionMinutes = n(times.sessionMinutes, 5, 90, p.sessionMinutes);
+        p.sessionMinutes = n(times.sessionMinutes, 20, 120, p.sessionMinutes);
         p.breakMinutes = n(times.breakMinutes, 5, 30, p.breakMinutes);
       }
       else if (type === "clearCalendar") {

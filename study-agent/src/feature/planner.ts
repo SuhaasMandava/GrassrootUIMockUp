@@ -78,6 +78,10 @@ export function makePlan(state: State, now: Date): Plan {
     let cursor = from;
     if (i === 0) cursor = Math.max(cursor, Math.ceil((nowMin + 5) / 5) * 5);
     const usedToday = new Set(fixed.map((b) => b.examId));
+    let streak = 0; // stretches in a row today
+    let previous = ""; // class studied in the last sitting
+    const breakAfter = (minutes: number, hard: number, n: number) =>
+      Math.min(45, Math.max(rest, Math.round((rest * (minutes >= session ? 1.25 : 1) * (hard >= 1.5 ? 1.25 : 1) * (n % 3 === 0 ? 2 : 1)) / 5) * 5));
     const session = prefs.sessionMinutes, rest = prefs.breakMinutes, minBlock = Math.min(MIN_BLOCK, session);
 
     // Pick today's classes: not every subject every day. Closest deadlines first, then the ones studied least recently.
@@ -111,7 +115,10 @@ export function makePlan(state: State, now: Date): Plan {
         const owed = Math.max(0, need.get(e.id)! - (total.get(e.id)! - base.get(e.id)!));
         const pressure = owed > 0 ? owed : need.get(e.id)! * 0.1; // extra practice is low priority
         // A class with nothing scheduled yet gets a boost, and one that already had a sitting today waits its turn.
-        return ((pressure * collision) / left) * (touched.has(e.id) ? 1 : 3) * (usedToday.has(e.id) ? 0.35 : 1);
+        // Hard classes get a lift early in the window (the student is fresh), fading to nothing by the end.
+        const fresh = Math.max(0, 1 - (cursor - from) / Math.max(1, until - from));
+        const hardFirst = 1 + 0.4 * Math.max(0, difficulty(e.course) - 1) * fresh;
+        return ((pressure * collision * hardFirst) / left) * (touched.has(e.id) ? 1 : 3) * (usedToday.has(e.id) ? 0.35 : 1) * (e.id === previous ? 0.2 : 1); // switch classes between sittings
       };
       const exam = open.reduce((best, e) => (score(e) > score(best) ? e : best));
       const room = until - cursor;
@@ -119,7 +126,8 @@ export function makePlan(state: State, now: Date): Plan {
       // Short windows: shrink the stretch so each of today's classes still gets a turn.
       const waiting = open.filter((e) => !usedToday.has(e.id)).length;
       const turns = Math.max(1, Math.min(waiting, perDay));
-      const stretch = Math.min(session, Math.max(minBlock, Math.floor((room - rest * (turns - 1)) / turns)));
+      const mine = difficulty(exam.course) >= 1.3 ? session : Math.max(minBlock, Math.round((session * 0.75) / 5) * 5);
+      const stretch = Math.min(mine, Math.max(minBlock, Math.floor((room - rest * (turns - 1)) / turns)));
       let minutes = Math.floor(Math.min(stretch, room, need.get(exam.id)!) / 5) * 5;
       if (minutes < minBlock) minutes = Math.min(minBlock, Math.floor(room / 5) * 5);
       let clash = taken.find(([s, e]) => cursor < e + BUFFER && cursor + minutes > s - BUFFER);
@@ -131,9 +139,14 @@ export function makePlan(state: State, now: Date): Plan {
       if (clash) { cursor = Math.max(cursor + 5, clash[1] + BUFFER); continue; }
       if (cursor + minutes > until) break;
       blocks.push({ id: `${exam.id}-${date}-${cursor}`, examId: exam.id, course: exam.course, date, start: cursor, minutes, status: "planned" });
-      cursor += minutes + rest;
+      streak++;
+      // Longer breaks only when the rest of today's classes still fit afterwards.
+      const others = open.filter((e) => e.id !== exam.id && !usedToday.has(e.id)).length;
+      const longer = breakAfter(minutes, difficulty(exam.course), streak);
+      cursor += minutes + (until - (cursor + minutes) - longer >= others * (minBlock + rest) ? longer : rest);
       need.set(exam.id, Math.max(0, need.get(exam.id)! - minutes));
       usedToday.add(exam.id);
+      previous = exam.id;
       touched.add(exam.id);
       lastStudied.set(exam.id, date);
     }
@@ -144,7 +157,16 @@ export function makePlan(state: State, now: Date): Plan {
       // Never grow into a busy slot or a pinned block that comes next.
       const wall = Math.min(until, ...taken.filter(([s]) => s >= end).map(([s]) => s - BUFFER));
       const gap = Math.floor((wall - end) / 5) * 5;
-      if (gap > 0 && last.minutes + gap <= session + 30) last.minutes += gap;
+      if (gap > 0 && last.minutes + gap <= Math.max(session + 30, Math.floor((session * 1.6) / 5) * 5)) last.minutes += gap;
+      else if (gap - rest >= minBlock) {
+        // Too long for one stretch: add short extra sittings after breaks instead.
+        let at = end + rest;
+        while (wall - at >= minBlock) {
+          const m = Math.floor(Math.min(session, wall - at) / 5) * 5;
+          blocks.push({ id: `${last.examId}-${date}-${at}`, examId: last.examId, course: last.course, date, start: at, minutes: m, status: "planned" });
+          at += m + rest;
+        }
+      }
     }
   }
 

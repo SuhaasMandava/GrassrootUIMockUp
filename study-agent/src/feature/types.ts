@@ -62,6 +62,8 @@ export interface State {
   pinned: Block[];
   skips: Skip[];
   dismissed: string[]; // imported calendar tests the student removed
+  asked: string[]; // questions the coach already asked, so it never repeats one
+  pending?: { kind: "least" | "most" | "fit" }; // the question waiting for an answer
   messages: Message[];
   events: { at: string; type: string; detail?: unknown }[];
   google?: { token: string; calendarId?: string; sync: boolean };
@@ -76,6 +78,7 @@ export const defaultState = (): State => ({
   pinned: [],
   skips: [],
   dismissed: [],
+  asked: [],
   events: [],
   messages: [{
     role: "assistant",
@@ -92,7 +95,7 @@ export function fixPrefs(p: Partial<Prefs> & { latestEnd?: number }): Prefs {
     weekdayEnd: p.weekdayEnd ?? p.latestEnd ?? d.weekdayEnd,
     weekendStart: p.weekendStart ?? d.weekendStart,
     weekendEnd: p.weekendEnd ?? p.latestEnd ?? d.weekendEnd,
-    sessionMinutes: Math.max(5, Math.min(90, p.sessionMinutes ?? d.sessionMinutes)),
+    sessionMinutes: Math.max(20, Math.min(120, p.sessionMinutes ?? d.sessionMinutes)),
     breakMinutes: p.breakMinutes ?? d.breakMinutes,
     offWeekdays: p.offWeekdays ?? [],
   };
