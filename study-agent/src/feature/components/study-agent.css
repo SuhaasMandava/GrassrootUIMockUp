@@ -51,3 +51,4 @@
 .sa-start{background:var(--g);color:#fff;border-radius:99px;padding:5px 12px;font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap}.sa-start:hover{background:var(--g2)}
 .sa-hrs{color:var(--g);font-weight:700}
 .sa-one{width:100%;accent-color:var(--g)}
+.sa-rhythm{margin:4px 0 8px;font-size:13px;color:var(--mut)}.sa-rhythm b{color:var(--g)}

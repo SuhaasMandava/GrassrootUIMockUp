@@ -1,6 +1,6 @@
 "use client";
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { addDays, clock, dayLabel, toDate } from "../dates";
+import { addDays, clock, dayLabel, daysBetween, toDate } from "../dates";
 import { busyOn, makePlan } from "../planner";
 import { defaultState, type CardType, type Prefs } from "../types";
 import type { View } from "../view";
@@ -56,6 +56,15 @@ function Sliders({ prefs, onChange }: { prefs: Prefs; onChange: (p: Prefs) => vo
 
 type Act = (type: string, id?: string, days?: number, extra?: Record<string, number>) => void;
 
+/** What the planner chose: the range of study stretches and of breaks between them (gaps for busy time are left out). */
+function rhythm(blocks: { date: string; start: number; minutes: number; status: string }[]) {
+  const planned = blocks.filter((b) => b.status === "planned").sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
+  const lengths = planned.map((b) => b.minutes);
+  const breaks = planned.flatMap((b, i) => (planned[i - 1]?.date === b.date ? [b.start - (planned[i - 1].start + planned[i - 1].minutes)] : [])).filter((g) => g >= 5 && g <= 45);
+  const range = (n: number[]) => (n.length ? (Math.min(...n) === Math.max(...n) ? `${Math.min(...n)}` : `${Math.min(...n)}–${Math.max(...n)}`) : "");
+  return lengths.length ? { stretch: range(lengths), rest: range(breaks) } : undefined;
+}
+
 function Card({ type, view, act, busy, range, setRange }: { type: CardType; view: View; act: Act; busy: boolean; range: number; setRange: (n: number) => void }) {
   const today = toDate(new Date());
   const color = (examId: string) => COLORS[Math.max(0, view.exams.findIndex((e) => e.id === examId)) % COLORS.length];
@@ -68,7 +77,7 @@ function Card({ type, view, act, busy, range, setRange }: { type: CardType; view
         {view.exams.map((e) => (
           <div className="sa-row" key={e.id}>
             <i className="sa-dot" style={{ background: color(e.id) }} />
-            <div><b>{e.course}</b><div className="sa-mut">{e.kind} · {dayLabel(e.date)}{e.studyUntil ? ` · study ${e.studyFrom ? dayLabel(e.studyFrom) + " to " : "until "}${dayLabel(e.studyUntil)}` : ""}</div></div>
+            <div><b>{e.course}</b><div className="sa-mut">{e.kind} · {dayLabel(e.date)}{e.grade ? ` · grade ${e.grade}` : ""}{e.studyUntil ? ` · study ${e.studyFrom ? dayLabel(e.studyFrom) + " to " : "until "}${dayLabel(e.studyUntil)}` : ""}</div></div>
             <button className="sa-ghost" disabled={busy} onClick={() => act("removeExam", e.id)} aria-label={`Remove ${e.course}`}>Remove</button>
           </div>
         ))}
@@ -104,10 +113,16 @@ function Card({ type, view, act, busy, range, setRange }: { type: CardType; view
       </div>
     );
 
-  const days = type === "today" ? [today] : [...Array(7)].map((_, i) => addDays(today, i));
+  // The week card covers 7 days, or longer when a study period (like winter break) runs past that.
+  const lastPlanned = view.blocks.reduce((m, b) => (b.date > m ? b.date : m), today);
+  const span = Math.min(60, Math.max(7, daysBetween(today, lastPlanned) + 1));
+  const days = type === "today" ? [today] : [...Array(span)].map((_, i) => addDays(today, i));
+  const rh = rhythm(view.blocks.filter((b) => days.includes(b.date)));
   return (
     <div className="sa-card">
-      <b>{type === "today" ? "Today" : "Next 7 days"}</b>
+      <b>{type === "today" ? "Today" : span > 7 ? `Plan through ${dayLabel(addDays(today, span - 1))}` : "Next 7 days"}</b>
+      {rh && <p className="sa-rhythm">Study stretches: <b>{rh.stretch} min</b>{rh.rest && <> · Breaks: <b>{rh.rest} min</b></>}</p>}
+
       {view.coverage.map((c) => (
         <div className={`sa-risk sa-${c.status}`} key={c.examId}>
           <span><b>{c.course}</b> ({dayLabel(c.date)})<br />Total study estimate: {hours(c.neededMinutes)} · {hours(c.plannedMinutes)} scheduled</span>
