@@ -16,10 +16,11 @@ export const difficulty = (course: string) =>
 export const levelOf = (course: string): Level => (/\bAP\b|\bIB\b|\bdual enrollment\b/i.test(course) ? "ap" : /\bhonors?\b|\bpre-?ap\b/i.test(course) ? "honors" : "regular");
 const HORIZON = 14;
 export const EARLY_NIGHT = 21 * 60 + 30; // latest study the night before a test
+// Earliest a test is studied for, in days before it, so day one isn't forgotten by test day.
+const LEAD: Record<ExamKind, number> = { quiz: 3, test: 7, final: 10, ap: 30 };
 const BUFFER = 10; // clearance around busy time and pinned blocks
 const MAX_PER_DAY = 4; // most classes studied in one day, so no day feels like cramming
 const MIN_BLOCK = 25; // shortest sitting, unless the student picks a shorter stretch
-const EXTRA = 1; // extra practice allowed beyond the estimate, as a share of it
 
 export interface Coverage {
   examId: string; course: string; date: string; level: Level;
@@ -57,12 +58,16 @@ export function makePlan(state: State, now: Date): Plan {
   };
   // The day the study is due: the test itself, or the end of the study period.
   const dueOn = (e: Exam, date: string) => (e.studyUntil ? lastDay(e) : date < e.date ? e.date : lastDay(e));
-  const opens = (e: Exam, date: string) => !e.studyFrom || date >= e.studyFrom;
   const exams = state.exams.filter((e) => lastDay(e) > today).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const base = new Map(exams.map((e) => [e.id, remaining(e, state.done)]));
-  // Time beyond the estimate is extra practice, so the student's whole study window gets used.
-  const total = new Map(exams.map((e) => [e.id, base.get(e.id)! + Math.round(base.get(e.id)! * (e.goalHours ? 0 : EXTRA))]));
-  const need = new Map(total);
+  // Never more than the estimate: time left over in the study window is the student's own.
+  const need = new Map(base);
+  // Start only as early as the work requires: a day per sitting plus one spare, never earlier than LEAD.
+  const starts = new Map(exams.map((e) => {
+    const lead = Math.min(LEAD[e.kind], Math.ceil(base.get(e.id)! / fixPrefs(state.prefs).sessionMinutes) + 2);
+    return [e.id, e.studyUntil ? e.studyFrom ?? today : addDays(e.date, -lead)];
+  }));
+  const opens = (e: Exam, date: string) => date >= starts.get(e.id)!;
   const done = state.done.filter((b) => b.date >= today);
   const pinned = state.pinned.filter((b) => (b.date > today || (b.date === today && b.start + b.minutes > nowMin)) && need.has(b.examId));
   for (const p of pinned) need.set(p.examId, Math.max(0, need.get(p.examId)! - p.minutes));
@@ -94,19 +99,21 @@ export function makePlan(state: State, now: Date): Plan {
     if (i === 0) cursor = Math.max(cursor, Math.ceil((nowMin + 5) / 5) * 5);
     const usedToday = new Set(fixed.map((b) => b.examId));
     let streak = 0; // stretches in a row today
-    // A study period is spread evenly over its days instead of crammed into the first few.
+    // Each test's time is spread evenly over the days left for it, so no day is packed and evenings stay free.
     const todayMin = new Map<string, number>();
     const cap = new Map<string, number>();
     for (const e of exams) {
-      if (!e.studyUntil || !opens(e, date) || e.studyUntil < date) continue;
+      const end = e.studyUntil ?? addDays(lastDay(e), -1); // last day there is to study
+      if (!opens(e, date) || end < date) continue;
       let days = 0;
-      for (let d = date; d <= e.studyUntil && days < 90; d = addDays(d, 1)) {
+      for (let d = date; d <= end && days < 90; d = addDays(d, 1)) {
         const wk = weekday(d) === 0 || weekday(d) === 6;
         const [w0, w1] = wk ? [prefs.weekendStart, prefs.weekendEnd] : [prefs.weekdayStart, prefs.weekdayEnd];
         const closed = prefs.offWeekdays.includes(weekday(d)) || busyOn(state.busy, d).some((b) => b.start <= w0 && b.end >= w1 - 1); // day off or booked all day
         if (!closed) days++;
       }
-      cap.set(e.id, Math.max(Math.min(MIN_BLOCK, prefs.sessionMinutes), Math.ceil(need.get(e.id)! / Math.max(1, days) / 5) * 5));
+      const sitting = e.studyUntil ? Math.min(MIN_BLOCK, prefs.sessionMinutes) : Math.min(prefs.sessionMinutes, need.get(e.id)!); // a day's share is at least one real sitting
+      cap.set(e.id, Math.max(sitting, Math.ceil(need.get(e.id)! / Math.max(1, days) / 5) * 5));
     }
     let previous = ""; // class studied in the last sitting
     const breakAfter = (minutes: number, hard: number, n: number) =>
@@ -115,34 +122,28 @@ export function makePlan(state: State, now: Date): Plan {
 
     // Pick today's classes: not every subject every day. Closest deadlines first, then the ones studied least recently.
     const dayEligible = exams.filter((e) => lastDay(e) > date && opens(e, date) && need.get(e.id)! > 0 && !state.skips.some((s) => s.examId === e.id && s.date === date));
-    const dayShort = dayEligible.filter((e) => need.get(e.id)! > total.get(e.id)! - base.get(e.id)!);
-    const pool = dayShort.length ? dayShort : dayEligible;
     const sittings = Math.max(1, Math.floor((until - cursor + rest) / (session + rest)));
     const perDay = Math.min(MAX_PER_DAY, Math.max(2, Math.round(sittings / 2)));
     const rank = (e: Exam) => {
       const left = Math.max(1, daysBetween(date, dueOn(e, date)));
-      const owed = Math.max(0, need.get(e.id)! - (total.get(e.id)! - base.get(e.id)!));
       const since = lastStudied.has(e.id) ? Math.min(3, daysBetween(lastStudied.get(e.id)!, date)) : 3;
-      return ((owed > 0 ? owed : need.get(e.id)! * 0.1) / left) * (1 + since * 0.5) * (touched.has(e.id) ? 1 : 3);
+      return (need.get(e.id)! / left) * (1 + since * 0.5) * (touched.has(e.id) ? 1 : 3);
     };
-    const urgent = pool.filter((e) => daysBetween(date, date < e.date ? e.date : lastDay(e)) <= 1 && need.get(e.id)! > total.get(e.id)! - base.get(e.id)!);
-    const focus = new Set([...urgent, ...[...pool].filter((e) => !urgent.includes(e)).sort((a, b) => rank(b) - rank(a) || a.id.localeCompare(b.id))].slice(0, Math.max(perDay, urgent.length)).map((e) => e.id));
+    const urgent = dayEligible.filter((e) => daysBetween(date, date < e.date ? e.date : lastDay(e)) <= 1);
+    const focus = new Set([...urgent, ...[...dayEligible].filter((e) => !urgent.includes(e)).sort((a, b) => rank(b) - rank(a) || a.id.localeCompare(b.id))].slice(0, Math.max(perDay, urgent.length)).map((e) => e.id));
 
-    // Fill the window from start to end.
+    // Use the window only as far as there is studying left to do.
     while (until - cursor >= minBlock) {
       const eligible = exams.filter((e) => lastDay(e) > date && opens(e, date) && need.get(e.id)! > 0 && (todayMin.get(e.id) ?? 0) < (cap.get(e.id) ?? Infinity) && !state.skips.some((s) => s.examId === e.id && s.date === date));
-      // Extra practice only starts once every class has reached its estimate.
-      const short = eligible.filter((e) => need.get(e.id)! > total.get(e.id)! - base.get(e.id)!);
-      const all = short.length ? short : eligible;
-      const live = all.filter((e) => focus.has(e.id));
-      const open = live.length ? live : all; // today's classes are used up: fall back to any class
+      const live = eligible.filter((e) => focus.has(e.id));
+      // Past today's classes, only add one that is nearly out of days.
+      const open = live.length ? live : eligible.filter((e) => daysBetween(date, dueOn(e, date)) <= 2); // today's classes are used up: fall back to any class
       if (!open.length) break;
       // Pressure: study minutes still owed per day left. The class that is closest to being out of time goes first.
       const score = (e: Exam) => {
         const left = Math.max(1, daysBetween(date, dueOn(e, date)));
         const collision = live.some((o) => o !== e && Math.abs(daysBetween(o.date, e.date)) <= 2) ? 1.2 : 1;
-        const owed = Math.max(0, need.get(e.id)! - (total.get(e.id)! - base.get(e.id)!));
-        const pressure = owed > 0 ? owed : need.get(e.id)! * 0.1; // extra practice is low priority
+        const pressure = need.get(e.id)!;
         // A class with nothing scheduled yet gets a boost, and one that already had a sitting today waits its turn.
         // Hard classes get a lift early in the window (the student is fresh), fading to nothing by the end.
         const fresh = Math.max(0, 1 - (cursor - from) / Math.max(1, until - from));
@@ -179,24 +180,6 @@ export function makePlan(state: State, now: Date): Plan {
       previous = exam.id;
       touched.add(exam.id);
       lastStudied.set(exam.id, date);
-    }
-    // A leftover bit at the end of the window goes into the last sitting rather than a tiny new one.
-    const last = blocks.filter((b) => b.date === date && b.status === "planned" && !b.pinned).sort((a, b) => a.start - b.start).at(-1);
-    if (last && !cap.has(last.examId)) {
-      const end = last.start + last.minutes;
-      // Never grow into a busy slot or a pinned block that comes next.
-      const wall = Math.min(until, ...taken.filter(([s]) => s >= end).map(([s]) => s - BUFFER));
-      const gap = Math.floor((wall - end) / 5) * 5;
-      if (gap > 0 && last.minutes + gap <= Math.max(session + 30, Math.floor((session * 1.6) / 5) * 5)) last.minutes += gap;
-      else if (gap - rest >= minBlock) {
-        // Too long for one stretch: add short extra sittings after breaks instead.
-        let at = end + rest;
-        while (wall - at >= minBlock) {
-          const m = Math.floor(Math.min(session, wall - at) / 5) * 5;
-          blocks.push({ id: `${last.examId}-${date}-${at}`, examId: last.examId, course: last.course, date, start: at, minutes: m, status: "planned" });
-          at += m + rest;
-        }
-      }
     }
   }
 

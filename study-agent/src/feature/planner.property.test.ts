@@ -84,6 +84,7 @@ describe("fairness with a normal week", () => {
       const feasible = exams.every((e) => exams.filter((o) => o.date <= e.date).reduce((n, o) => n + need(o), 0) <= room(e.date));
       for (const c of feasible ? plan.coverage : []) {
         expect(c.plannedMinutes, `${c.course} got no time`).toBeGreaterThan(0);
+        expect(c.plannedMinutes, `${c.course} is over its estimate`).toBeLessThanOrEqual(c.neededMinutes + 25);
         expect(c.plannedMinutes / c.neededMinutes, `${c.course} is far behind`).toBeGreaterThanOrEqual(0.5);
       }
     });

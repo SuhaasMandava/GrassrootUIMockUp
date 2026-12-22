@@ -32,7 +32,6 @@ describe("makePlan", () => {
     const s = state({ prefs: { ...defaultState().prefs, weekdayStart: 16 * 60, weekdayEnd: 21 * 60 }, busy: [{ id: "x", label: "Practice", start: 18 * 60, end: 19 * 60, weekday: 3 }] });
     const day = makePlan(s, now).blocks.filter((b) => b.date === TODAY);
     expect(day.some((b) => b.start + b.minutes <= 18 * 60 - 10 && b.start >= 16 * 60)).toBe(true);
-    expect(day.at(-1)!.start + day.at(-1)!.minutes).toBeGreaterThanOrEqual(20 * 60 + 35);
   });
 
   it("never overlaps busy time, with a buffer", () => {
@@ -113,12 +112,11 @@ describe("a normal heavy week", () => {
     expect([...days.values()].some((s) => s.size < exams.length)).toBe(true);
   });
 
-  it("still fills the chosen hours on full days", () => {
-    for (const date of [addDays(TODAY, 1), addDays(TODAY, 2)]) {
-      const day = plan.blocks.filter((b) => b.date === date);
-      expect(day[0].start).toBe(16 * 60);
-      expect(day.at(-1)!.start + day.at(-1)!.minutes).toBeGreaterThanOrEqual(23 * 60 - 40);
-    }
+  it("spreads the work so no day is packed", () => {
+    const days = new Map<string, number>();
+    for (const b of plan.blocks) days.set(b.date, (days.get(b.date) ?? 0) + b.minutes);
+    expect(days.size).toBeGreaterThanOrEqual(5);
+    for (const [date, minutes] of days) expect(minutes, date).toBeLessThanOrEqual(6 * 60);
   });
 
   it("keeps sittings within the student's session length and breaks", () => {
@@ -144,7 +142,7 @@ describe("smarter blocks and breaks", () => {
 
   it("gives a hard class a full stretch and a lighter class a shorter one", () => {
     const { blocks } = makePlan(two("AP Business", "Health"), clock);
-    const light = blocks.filter((b) => b.course === "Health" && b.date === addDays(T, 1));
+    const light = blocks.filter((b) => b.course === "Health");
     expect(light.length).toBeGreaterThan(0);
     expect(Math.max(...light.map((b) => b.minutes))).toBeLessThanOrEqual(60);
     const hard = makePlan(two("AP Calculus BC", "AP Physics"), clock).blocks.filter((b) => b.date === addDays(T, 1));
@@ -152,17 +150,26 @@ describe("smarter blocks and breaks", () => {
   });
 
   it("breaks are never shorter than the student's break and get longer after hard stretches", () => {
-    const day = makePlan(two("AP Calculus BC", "AP Physics"), clock).blocks.filter((b) => b.date === addDays(T, 1));
+    const tight = two("AP Calculus BC", "AP Physics");
+    for (const e of tight.exams) e.date = addDays(T, 1);
+    const day = makePlan(tight, clock).blocks.filter((b) => b.date === T);
     const gaps = day.slice(1).map((b, i) => b.start - (day[i].start + day[i].minutes));
     expect(gaps.length).toBeGreaterThan(2);
     for (const g of gaps) expect(g).toBeGreaterThanOrEqual(10);
     expect(Math.max(...gaps)).toBeGreaterThan(10);
   });
 
-  it("fills the rest of the window with extra sittings, each within the stretch length", () => {
-    const day = makePlan(two("AP Calculus BC", "AP Physics"), clock).blocks.filter((b) => b.date === addDays(T, 1));
-    expect(day.at(-1)!.start + day.at(-1)!.minutes).toBeGreaterThanOrEqual(23 * 60 - 40);
-    for (const b of day) expect(b.minutes).toBeLessThanOrEqual(90);
+  it("leaves the rest of the window free once the estimate is met", () => {
+    const { coverage } = makePlan(two("AP Calculus BC", "AP Physics"), clock);
+    // At most one rounded-up sitting over, never hours of extra practice.
+    for (const c of coverage) expect(c.plannedMinutes).toBeLessThanOrEqual(c.neededMinutes + 25);
+  });
+
+  it("starts close to the test and keeps going until it", () => {
+    const s = state({ exams: [{ id: "a", course: "AP Statistics", kind: "test", date: addDays(T, 13) }] });
+    const dates = makePlan(s, clock).blocks.map((b) => b.date).sort();
+    expect(dates[0] >= addDays(T, 13 - 7)).toBe(true);
+    expect(dates.at(-1)! >= addDays(T, 13 - 3)).toBe(true);
   });
 
   it("a test marked least ready gets more time than the same test marked most ready", () => {
