@@ -117,10 +117,16 @@ function Card({ type, view, act, busy, range, setRange }: { type: CardType; view
   const lastPlanned = view.blocks.reduce((m, b) => (b.date > m ? b.date : m), today);
   const span = Math.min(60, Math.max(7, daysBetween(today, lastPlanned) + 1));
   const days = type === "today" ? [today] : [...Array(span)].map((_, i) => addDays(today, i));
+  // Rotate through the weak topics, one per sitting.
+  const focus = (b: { id: string; course: string }) => {
+    const weak = view.courses[b.course].weak;
+    return weak[Math.max(0, view.blocks.filter((x) => x.course === b.course).findIndex((x) => x.id === b.id)) % weak.length];
+  };
   const rh = rhythm(view.blocks.filter((b) => days.includes(b.date)));
   return (
     <div className="sa-card">
       <b>{type === "today" ? "Today" : span > 7 ? `Plan through ${dayLabel(addDays(today, span - 1))}` : "Next 7 days"}</b>
+      {days.some((d) => view.blocks.some((b) => b.date === d && view.courses[b.course])) && <p className="sa-mut">Units and topics are sample Grassroot data.</p>}
       {rh && <p className="sa-rhythm">Study stretches: <b>{rh.stretch} min</b>{rh.rest && <> · Breaks: <b>{rh.rest} min</b></>}</p>}
 
       {view.coverage.map((c) => (
@@ -142,7 +148,7 @@ function Card({ type, view, act, busy, range, setRange }: { type: CardType; view
             {blocks.map((b) => (
               <div className={`sa-row ${b.status === "done" ? "sa-done" : ""}`} key={b.id}>
                 <i className="sa-dot" style={{ background: color(b.examId) }} />
-                <div><b>{b.course}</b><div className="sa-mut">{clock(b.start)} · {b.minutes} min</div></div>
+                <div><b>{b.course}</b><div className="sa-mut">{clock(b.start)} · {b.minutes} min</div>{view.courses[b.course] && <div className="sa-mut">{view.courses[b.course].unit} · focus: {focus(b)}</div>}</div>
                 {b.status === "done" ? <span className="sa-mut sa-end">Done</span> : (
                   <span className="sa-end">
                     <a className="sa-start" href={view.links[b.course]} target="_blank" rel="noopener noreferrer">Start now</a>

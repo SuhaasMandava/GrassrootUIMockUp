@@ -2,7 +2,8 @@
 import { clearStudyCalendar, googleBusy, googleEvents, writeBlocks } from "../adapters/google";
 import { clock, dayLabel, daysBetween, toDate } from "./dates";
 import { detectExams, type Found } from "./detect";
-import { nextQuestion } from "./questions";
+import { courseData } from "../adapters/courses";
+import { applyGrades, courseKey, nextQuestion } from "./questions";
 import { makePlan } from "./planner";
 import type { Block, State } from "./types";
 
@@ -107,11 +108,22 @@ export async function importTests(state: State, days: unknown = MAX_DAYS, now = 
 /** Shown after a plan is made: invites the student to adjust it. */
 /** The next question the coach should ask, if any (decided by rules, no AI). */
 export async function followUp(state: State, now = new Date()) {
+  applyGrades(state); // before planning, so the plan already reflects quiz results
   const { atRisk } = await planFor(state, now);
-  const warning = headsUp(state, now);
+  const warning = [headsUp(state, now), weakSpot(state, now)].filter(Boolean).join("\n\n");
   const question = nextQuestion(state, atRisk, now);
   if (!warning) return question;
   return question ? { ...question, text: `${warning}\n\n${question.text}` } : { text: warning };
+}
+
+/** Points out a class that is slipping, from Grassroot quiz results. Each class is mentioned once. */
+export function weakSpot(state: State, now = new Date()) {
+  const today = toDate(now);
+  const exam = state.exams.find((e) => e.date > today && (courseData(e.course)?.quizAverage ?? 100) < 80 && !state.grades?.[courseKey(e.course)] && !state.asked?.includes("weak:" + courseKey(e.course)));
+  if (!exam) return undefined;
+  (state.asked ??= []).push("weak:" + courseKey(exam.course));
+  const data = courseData(exam.course)!;
+  return `Your ${exam.course} quiz average is ${data.quizAverage}% (sample Grassroot data), so I gave it extra time. Start with ${data.weak[0]}.`;
 }
 
 /** Points out a crowded day the student may not have noticed. Each day is mentioned once. */

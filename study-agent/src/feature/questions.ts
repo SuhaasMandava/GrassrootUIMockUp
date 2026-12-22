@@ -1,4 +1,5 @@
 // Questions the coach asks when it cannot be sure, decided by plain rules so no AI call is needed.
+import { courseData } from "../adapters/courses";
 import { daysBetween, toDate } from "./dates";
 import type { Plan } from "./planner";
 import { fixPrefs, type Grade, type Message, type State } from "./types";
@@ -10,9 +11,14 @@ const RETAKE = { once: 0.6, more: 0.5 };
 const short = (course: string) => (course.length > 28 ? course.slice(0, 27) + "…" : course);
 export const courseKey = (course: string) => course.toLowerCase().replace(/\s*\(.*\)\s*$/, "").trim();
 
-/** Copies remembered grades onto tests, including ones imported or typed in later. */
+const band = (percent: number): Grade => (percent >= 90 ? "A" : percent >= 80 ? "B" : "C");
+
+/** Puts grades on tests: what the student said first, otherwise their Grassroot quiz average. */
 export function applyGrades(state: State) {
-  for (const e of state.exams) e.grade = state.grades?.[courseKey(e.course)] ?? e.grade;
+  for (const e of state.exams) {
+    const data = courseData(e.course);
+    e.grade = state.grades?.[courseKey(e.course)] ?? e.grade ?? (data && !STANDARDIZED.test(e.course) ? band(data.quizAverage) : undefined);
+  }
 }
 
 /** Picks at most one question to ask next. Each is asked once. Returns the message to show, or undefined. */

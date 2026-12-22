@@ -1,4 +1,5 @@
 // Google Calendar: reads free/busy and event titles (to find tests), writes only to its own "Grassroot Study" calendar.
+import { courseData } from "./courses";
 import { courseUrl } from "./links";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { addDays, parseDate, toDate } from "../feature/dates";
@@ -138,7 +139,7 @@ export async function writeBlocks(state: State, blocks: Block[], now: Date) {
   for (const b of blocks.filter((b) => b.status === "planned")) {
     await api(base, "POST", {
       summary: `Study: ${b.course} (${b.minutes} min)`,
-      description: `Continue studying ${b.course} on Grassroot Academy:\n${courseUrl(b.course)}`,
+      description: `Continue studying ${b.course} on Grassroot Academy:\n${courseUrl(b.course)}${courseData(b.course) ? `\n\nFocus (sample data): ${courseData(b.course)!.weak.join(", ")}` : ""}`,
       source: { title: `Continue studying ${b.course}`, url: courseUrl(b.course) },
       start: at(b.date, b.start),
       end: at(b.date, b.start + b.minutes),

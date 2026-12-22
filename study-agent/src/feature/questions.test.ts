@@ -3,29 +3,29 @@ import { chat } from "./agent";
 import { addDays, toDate } from "./dates";
 import { makePlan, remaining } from "./planner";
 import { applyAnswer, nextQuestion, readGrade } from "./questions";
-import { headsUp } from "./service";
+import { headsUp, weakSpot } from "./service";
 import { defaultState, type State } from "./types";
 
 const now = new Date();
 const TODAY = toDate(now);
 const withExams = (n: number): State => ({
   ...defaultState(),
-  exams: ["AP Statistics", "AP Biology", "Literature", "Chemistry Honors"].slice(0, n).map((course, i) => ({ id: "e" + i, course, kind: "final" as const, date: addDays(TODAY, 3 + i) })),
+  exams: ["World History", "Spanish III", "Literature", "Chemistry Honors"].slice(0, n).map((course, i) => ({ id: "e" + i, course, kind: "final" as const, date: addDays(TODAY, 3 + i) })),
 });
 const never = async () => { throw new Error("AI should not be called"); };
-const risk = [{ examId: "e0", course: "AP Statistics", date: TODAY, missingMinutes: 90 }];
+const risk = [{ examId: "e0", course: "World History", date: TODAY, missingMinutes: 90 }];
 
 describe("grade questions", () => {
   it("asks each class grade once, closest test first, and remembers it", () => {
     const s = withExams(2);
-    expect(nextQuestion(s, [], now)!.text).toMatch(/grade in AP Statistics/);
+    expect(nextQuestion(s, [], now)!.text).toMatch(/grade in World History/);
     applyAnswer(s, "A");
     expect(s.exams[0].grade).toBe("A");
-    expect(nextQuestion(s, [], now)!.text).toMatch(/grade in AP Biology/);
+    expect(nextQuestion(s, [], now)!.text).toMatch(/grade in Spanish III/);
     applyAnswer(s, "borderline");
     expect(s.exams[1].grade).toBe("C");
     expect(nextQuestion(s, [], now)).toBeUndefined();
-    s.exams.push({ id: "new", course: "AP Statistics", kind: "test", date: addDays(TODAY, 9) });
+    s.exams.push({ id: "new", course: "World History", kind: "test", date: addDays(TODAY, 9) });
     expect(nextQuestion(s, [], now)).toBeUndefined();
     expect(s.exams.at(-1)!.grade).toBe("A");
   });
@@ -57,7 +57,7 @@ describe("grade questions", () => {
     nextQuestion(s, [], now);
     await chat(s, "S", "B", never);
     expect(s.exams[0].grade).toBe("B");
-    expect(s.messages.at(-1)!.text).toMatch(/grade in AP Biology/);
+    expect(s.messages.at(-1)!.text).toMatch(/grade in Spanish III/);
   });
 
   it("drops the waiting question when the student asks something else", async () => {
@@ -123,5 +123,22 @@ describe("heads-ups and early nights", () => {
       for (const b of eve) expect(b.start + b.minutes).toBeLessThanOrEqual(21 * 60 + 30);
     }
     expect(blocks.some((b) => b.start + b.minutes > 21 * 60 + 30)).toBe(true);
+  });
+});
+
+describe("sample course data", () => {
+  it("fills in the grade from quiz results and skips the question", () => {
+    const s: State = { ...defaultState(), exams: [{ id: "b", course: "AP Biology", kind: "test", date: addDays(TODAY, 5) }] };
+    expect(nextQuestion(s, [], now)).toBeUndefined();
+    expect(s.exams[0].grade).toBe("C");
+    expect(weakSpot(s, now)).toMatch(/74% \(sample Grassroot data\)/);
+    expect(weakSpot(s, now)).toBeUndefined();
+  });
+
+  it("lets the student's own answer win over the sample data", () => {
+    const s: State = { ...defaultState(), grades: { "ap biology": "A" }, exams: [{ id: "b", course: "AP Biology", kind: "test", date: addDays(TODAY, 5) }] };
+    nextQuestion(s, [], now);
+    expect(s.exams[0].grade).toBe("A");
+    expect(weakSpot(s, now)).toBeUndefined();
   });
 });

@@ -1,5 +1,6 @@
 // What the UI is allowed to see (never tokens).
 import { googleConfigured } from "../adapters/google";
+import { courseData } from "../adapters/courses";
 import { courseUrl } from "../adapters/links";
 import { makePlan } from "./planner";
 import { withCalendar } from "./service";
@@ -15,6 +16,7 @@ export async function view(state: State) {
     busy: merged.busy,
     blocks,
     links: Object.fromEntries([...new Set(blocks.map((b) => b.course))].map((c) => [c, courseUrl(c)])),
+    courses: Object.fromEntries(state.exams.flatMap((e) => { const d = courseData(e.course); return d ? [[e.course, d] as const] : []; })),
     prefs: fixPrefs(state.prefs),
     done: state.done,
     pinned: state.pinned,
