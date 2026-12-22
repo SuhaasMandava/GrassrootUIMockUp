@@ -1,9 +1,12 @@
 // Plain-English commands handled by code, so common requests never need an AI call.
 import { clock } from "./dates";
 import { applyAnswer } from "./questions";
+import { toDate } from "./dates";
+import { nextTopic, POINTS } from "./points";
 import { fixPrefs, type CardType, type Prefs, type State } from "./types";
 
 export interface CommandResult {
+  quiz?: { course: string; topic: string };
   text: string;
   card?: CardType;
   replies?: string[];
@@ -70,6 +73,20 @@ export function runCommand(state: State, input: string): CommandResult | undefin
   const wantsStudy = /\b(study|studying|available|free|work|can do)\b/.test(text);
   const p = (state.prefs = fixPrefs(state.prefs));
   const sc = scope(text);
+
+  if (/^(my points|points|how many points( do i have)?)[?.! ]*$/.test(text))
+    return { text: `You have ${state.points} points and a ${state.streak.days}-day streak. Pass a check for ${POINTS.pass}; skipping a session costs ${POINTS.skip}.`, changed: false };
+
+  const quiz = /^(?:quiz|test|check) me(?: (?:on|in|for) (.+?))?[?.! ]*$/.exec(text);
+  if (quiz) {
+    const today = toDate(new Date());
+    const want = quiz[1]?.replace(/^(my |the )/, "");
+    const exam = [...state.exams].sort((a, b) => a.date.localeCompare(b.date))
+      .find((e) => e.date >= today && (!want || e.course.toLowerCase().includes(want) || want.includes(e.course.toLowerCase())) && nextTopic(state, e.course, today));
+    if (!exam) return { text: "No check is ready right now. Add a test, or try again tomorrow.", changed: false };
+    const topic = nextTopic(state, exam.course, today)!;
+    return { text: `Quick check on ${topic} (${exam.course}). Get 2 of 3 to pass. These are sample questions.`, quiz: { course: exam.course, topic }, changed: false };
+  }
 
   // Acknowledgement of the plan.
   if (/^(looks good|looks great|sounds good|that works|perfect|great|ok|okay|good|thanks|thank you|nice|all good|i'm good|im good)[.! ]*$/.test(text))

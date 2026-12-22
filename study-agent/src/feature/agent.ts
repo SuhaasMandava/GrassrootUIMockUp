@@ -239,7 +239,7 @@ async function shortcut(state: State, input: string): Promise<{ message: Omit<Me
   const hadPending = !!state.pending;
   const command = runCommand(state, input);
   if (!command && hadPending) state.pending = undefined; // they moved on without answering
-  if (command) return { message: { text: command.text, card: command.card, replies: command.replies, controls: command.changed ? ("hours" as const) : undefined }, changed: command.changed, next: command.changed ? await followUp(state) : undefined };
+  if (command) return { message: { text: command.text, card: command.card, replies: command.replies, quiz: command.quiz, controls: command.changed ? ("hours" as const) : undefined }, changed: command.changed, next: command.changed ? await followUp(state) : undefined };
   if (/^(show )?(me )?(my )?week$/.test(q)) return card("Here's your next 7 days.", "week");
   if (/^(show )?(me )?(my )?(tests|exams)$/.test(q)) return card("Here are your tests.", "tests");
   if (/^(what should i do( now| today)?|today|(show )?(me )?(my )?today|what's next)$/.test(q)) return card("Here's today.", "today");

@@ -36,6 +36,7 @@ export interface Block {
   minutes: number;
   status: "planned" | "done";
   pinned?: boolean;
+  bought?: boolean; // skipped with points
 }
 
 export interface Prefs {
@@ -59,6 +60,7 @@ export interface Message {
   card?: CardType;
   replies?: string[];
   controls?: "hours"; // shows the study-hours sliders
+  quiz?: { course: string; topic: string }; // shows a short check
 }
 
 export interface State {
@@ -72,6 +74,10 @@ export interface State {
   asked: string[]; // questions the coach already asked, so it never repeats one
   grades: Record<string, Grade>; // by course name, so a grade is only asked once
   pending?: { kind: "grade"; course: string } | { kind: "tries"; examId: string } | { kind: "fit" }; // the question waiting for an answer
+  points: number;
+  passed: string[]; // "class|topic" checks passed
+  tried: Record<string, string>; // "class|topic" to the last day it was tried
+  streak: { days: number; last?: string };
   messages: Message[];
   events: { at: string; type: string; detail?: unknown }[];
   google?: { token: string; calendarId?: string; sync: boolean };
@@ -88,6 +94,10 @@ export const defaultState = (): State => ({
   dismissed: [],
   asked: [],
   grades: {},
+  points: 0,
+  passed: [],
+  tried: {},
+  streak: { days: 0 },
   events: [],
   messages: [{
     role: "assistant",

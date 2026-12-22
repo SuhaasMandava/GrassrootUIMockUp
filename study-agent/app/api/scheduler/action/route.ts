@@ -1,18 +1,22 @@
 import { getCurrentUser } from "../../../../src/adapters/auth";
 import { updateState } from "../../../../src/adapters/db";
 import { syncSoon } from "../../../../src/adapters/syncQueue";
-import { followUp, CHANGE_REPLIES, clearCalendar, finishBlock, importSummary, importTests, removeExam, skipBlock, sync } from "../../../../src/feature/service";
+import { followUp, CHANGE_REPLIES, clearCalendar, finishBlock, importSummary, importTests, removeExam, skipBlock, spendOnSkip, sync } from "../../../../src/feature/service";
+import { toDate } from "../../../../src/feature/dates";
+import { gradeQuiz } from "../../../../src/feature/points";
 import { defaultState, fixPrefs } from "../../../../src/feature/types";
 import { view } from "../../../../src/feature/view";
 
 export async function POST(req: Request) {
   if (!req.headers.get("content-type")?.startsWith("application/json")) return Response.json({ error: "JSON only" }, { status: 415 });
-  const { type, id, days, ...times } = await req.json();
+  const { type, id, days, course, topic, answers, ...times } = await req.json();
   const user = await getCurrentUser();
   try {
     return Response.json(await updateState(user.id, async (state) => {
       if (type === "done") await finishBlock(state, id);
       else if (type === "skip") await skipBlock(state, id);
+      else if (type === "buySkip") await spendOnSkip(state, id);
+      else if (type === "quiz") state.messages.push({ role: "assistant", text: gradeQuiz(state, String(course), String(topic), answers, toDate(new Date())) });
       else if (type === "removeExam") removeExam(state, id);
       else if (type === "import") {
         state.messages.push({ role: "assistant", text: importSummary(await importTests(state, days), days), card: "week", replies: CHANGE_REPLIES, controls: "hours" });
@@ -39,7 +43,7 @@ export async function POST(req: Request) {
       else if (type === "disconnect") delete state.google;
       else if (type === "reset") Object.assign(state, defaultState(), { google: state.google && { ...state.google, sync: false } });
       else throw new Error("unknown action");
-      if (state.google?.sync && ["done", "skip", "removeExam", "reset", "import", "hours"].includes(type)) syncSoon(user.id);
+      if (state.google?.sync && ["done", "skip", "buySkip", "quiz", "removeExam", "reset", "import", "hours"].includes(type)) syncSoon(user.id);
       return view(state);
     }));
   } catch (e) {

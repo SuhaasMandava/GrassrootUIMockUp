@@ -1,5 +1,6 @@
 // Questions the coach asks when it cannot be sure, decided by plain rules so no AI call is needed.
 import { courseData } from "../adapters/courses";
+import { courseKey } from "./courseKey";
 import { daysBetween, toDate } from "./dates";
 import type { Plan } from "./planner";
 import { fixPrefs, type Grade, type Message, type State } from "./types";
@@ -9,7 +10,7 @@ export const STANDARDIZED = /\b(PSAT|SAT|ACT)\b/;
 const RETAKE = { once: 0.6, more: 0.5 };
 
 const short = (course: string) => (course.length > 28 ? course.slice(0, 27) + "…" : course);
-export const courseKey = (course: string) => course.toLowerCase().replace(/\s*\(.*\)\s*$/, "").trim();
+export { courseKey };
 
 const band = (percent: number): Grade => (percent >= 90 ? "A" : percent >= 80 ? "B" : "C");
 

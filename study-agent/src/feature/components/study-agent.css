@@ -52,3 +52,8 @@
 .sa-hrs{color:var(--g);font-weight:700}
 .sa-one{width:100%;accent-color:var(--g)}
 .sa-rhythm{margin:4px 0 8px;font-size:13px;color:var(--mut)}.sa-rhythm b{color:var(--g)}
+.sa-points{font-size:14px;font-weight:700;color:var(--g)}
+.sa-quiz{border:0;margin:0;padding:6px 0;display:flex;flex-wrap:wrap;gap:6px}.sa-quiz legend{margin-bottom:6px;font-size:14px}
+.sa-chip[aria-pressed=true]{background:var(--g);color:#fff;border-color:var(--g)}
+.sa-mastery{display:flex;align-items:center;gap:8px;flex-basis:100%;font-size:13px}.sa-mastery progress{accent-color:var(--g);flex:1;max-width:180px}
+.sa-risk{flex-wrap:wrap}

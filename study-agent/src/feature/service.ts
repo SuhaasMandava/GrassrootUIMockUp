@@ -3,6 +3,7 @@ import { clearStudyCalendar, googleBusy, googleEvents, writeBlocks } from "../ad
 import { clock, dayLabel, daysBetween, toDate } from "./dates";
 import { detectExams, type Found } from "./detect";
 import { courseData } from "../adapters/courses";
+import { awardSession, buySkip, nextTopic, POINTS } from "./points";
 import { applyGrades, courseKey, nextQuestion } from "./questions";
 import { makePlan } from "./planner";
 import type { Block, State } from "./types";
@@ -56,8 +57,20 @@ export async function finishBlock(state: State, blockId: string) {
   const block = (await planFor(state)).blocks.find((b) => b.id === blockId && b.status === "planned");
   if (!block || block.date !== toDate(new Date())) return false;
   state.done.push({ ...block, status: "done" });
+  const earned = awardSession(state, block.date);
+  const topic = nextTopic(state, block.course, block.date);
+  state.messages.push(topic
+    ? { role: "assistant", text: `+${earned} points. Quick check on ${topic} for ${POINTS.pass} more. These are sample questions.`, quiz: { course: block.course, topic } }
+    : { role: "assistant", text: `+${earned} points. You have ${state.points}.` });
   state.pinned = state.pinned.filter((b) => b.id !== blockId);
   log(state, "block_done", block);
+  return true;
+}
+
+export async function spendOnSkip(state: State, blockId: string) {
+  const block = (await planFor(state)).blocks.find((b) => b.id === blockId && b.status === "planned");
+  if (!block) return false;
+  state.messages.push({ role: "assistant", text: buySkip(state, block) });
   return true;
 }
 

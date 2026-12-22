@@ -1,3 +1,4 @@
+import { mastery } from "./mastery";
 import { addDays, daysBetween, toDate, weekday } from "./dates";
 import { fixPrefs, type Block, type Busy, type Exam, type ExamKind, type State } from "./types";
 
@@ -40,12 +41,13 @@ export function busyOn(busy: Busy[], date: string) {
 }
 
 /** Minutes of study still needed for an exam, ignoring future planned blocks. */
-export function remaining(exam: Exam, done: Block[]) {
+export function remaining(exam: Exam, done: Block[], passed: string[] = []) {
+  // Topics proven in a check need no more study. Open-ended prep such as the SAT keeps its hours goal.
   if (exam.goalHours) return Math.max(0, Math.round(exam.goalHours * 60) - done.filter((b) => b.examId === exam.id).reduce((n, b) => n + b.minutes, 0));
   const gap = exam.readiness === undefined ? 1 : Math.max(0.25, (100 - exam.readiness) / 70);
   const spent = done.filter((b) => b.examId === exam.id).reduce((n, b) => n + b.minutes, 0);
   const grade = exam.grade === "A" ? 0.65 : exam.grade === "C" ? 1.35 : 1; // a safe A needs less, a borderline class more
-  return Math.max(0, Math.round(NEED[exam.kind] * difficulty(exam.course) * gap * grade) - spent);
+  return Math.round(Math.max(0, NEED[exam.kind] * difficulty(exam.course) * gap * grade - spent) * (1 - mastery(exam.course, passed)));
 }
 
 /** Deterministic: same state and time always give the same plan. */
@@ -59,7 +61,7 @@ export function makePlan(state: State, now: Date): Plan {
   // The day the study is due: the test itself, or the end of the study period.
   const dueOn = (e: Exam, date: string) => (e.studyUntil ? lastDay(e) : date < e.date ? e.date : lastDay(e));
   const exams = state.exams.filter((e) => lastDay(e) > today).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
-  const base = new Map(exams.map((e) => [e.id, remaining(e, state.done)]));
+  const base = new Map(exams.map((e) => [e.id, remaining(e, state.done, state.passed)]));
   // Never more than the estimate: time left over in the study window is the student's own.
   const need = new Map(base);
   // Start only as early as the work requires: a day per sitting plus one spare, never earlier than LEAD.

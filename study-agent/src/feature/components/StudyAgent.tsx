@@ -2,6 +2,8 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { addDays, clock, dayLabel, daysBetween, toDate } from "../dates";
 import { busyOn, makePlan } from "../planner";
+import { mastery, openTopics, topicKey } from "../mastery";
+import { POINTS } from "../points";
 import { defaultState, type CardType, type Prefs } from "../types";
 import type { View } from "../view";
 import "./study-agent.css";
@@ -54,7 +56,29 @@ function Sliders({ prefs, onChange }: { prefs: Prefs; onChange: (p: Prefs) => vo
   );
 }
 
-type Act = (type: string, id?: string, days?: number, extra?: Record<string, number>) => void;
+type Act = (type: string, id?: string, days?: number, extra?: Record<string, unknown>) => void;
+
+/** Three sample questions. The server holds the answers and marks them. */
+function Quiz({ quiz, view, act, busy }: { quiz: { course: string; topic: string }; view: View; act: Act; busy: boolean }) {
+  const [picked, setPicked] = useState<number[]>([]);
+  const key = topicKey(quiz.course, quiz.topic);
+  const questions = view.quizzes[quiz.topic];
+  if (!questions || view.passed.includes(key) || view.tried[key] === toDate(new Date())) return <div className="sa-mut">Check answered.</div>;
+  return (
+    <div className="sa-card">
+      <b>{quiz.topic}</b>
+      {questions.map((q, i) => (
+        <fieldset className="sa-quiz" key={q.q}>
+          <legend>{q.q}</legend>
+          {q.options.map((o, j) => (
+            <button className="sa-chip" key={o} aria-pressed={picked[i] === j} onClick={() => setPicked((p) => Object.assign([...p], { [i]: j }))}>{o}</button>
+          ))}
+        </fieldset>
+      ))}
+      <button className="sa-btn sa-wide" disabled={busy || questions.some((_, i) => picked[i] === undefined)} onClick={() => act("quiz", undefined, undefined, { ...quiz, answers: picked })}>Check my answers</button>
+    </div>
+  );
+}
 
 /** What the planner chose: the range of study stretches and of breaks between them (gaps for busy time are left out). */
 function rhythm(blocks: { date: string; start: number; minutes: number; status: string }[]) {
@@ -78,7 +102,7 @@ function ConfirmButton({ label, confirmLabel, className, disabled, onConfirm }: 
   );
 }
 
-function Card({ type, view, act, busy, range, setRange }: { type: CardType; view: View; act: Act; busy: boolean; range: number; setRange: (n: number) => void }) {
+function Card({ type, view, act, busy, range, setRange, say }: { type: CardType; view: View; act: Act; busy: boolean; range: number; setRange: (n: number) => void; say: (text: string) => void }) {
   const today = toDate(new Date());
   const color = (examId: string) => COLORS[Math.max(0, view.exams.findIndex((e) => e.id === examId)) % COLORS.length];
 
@@ -132,7 +156,8 @@ function Card({ type, view, act, busy, range, setRange }: { type: CardType; view
   const days = type === "today" ? [today] : [...Array(span)].map((_, i) => addDays(today, i));
   // Rotate through the weak topics, one per sitting.
   const focus = (b: { id: string; course: string }) => {
-    const weak = view.courses[b.course].weak;
+    const open = openTopics(b.course, view.passed);
+    const weak = open.length ? open : view.courses[b.course].weak;
     return weak[Math.max(0, view.blocks.filter((x) => x.course === b.course).findIndex((x) => x.id === b.id)) % weak.length];
   };
   const rh = rhythm(view.blocks.filter((b) => days.includes(b.date)));
@@ -146,6 +171,13 @@ function Card({ type, view, act, busy, range, setRange }: { type: CardType; view
         <div className={`sa-risk sa-${c.status}`} key={c.examId}>
           <span><b>{c.course}</b> ({dayLabel(c.date)})<br />Total study estimate: {hours(c.neededMinutes)} · {hours(c.plannedMinutes)} scheduled</span>
           <span className="sa-tag">{c.status === "good" ? "Good" : c.status === "okay" ? "Okay" : "Low"}</span>
+          {view.courses[c.course] && (
+            <span className="sa-mastery">
+              <progress max={1} value={mastery(c.course, view.passed)} aria-label={`${c.course} mastery`} />
+              {Math.round(mastery(c.course, view.passed) * 100)}% mastered
+              {openTopics(c.course, view.passed).length > 0 && <button className="sa-ghost" disabled={busy} onClick={() => say(`Quiz me on ${c.course}`)}>Quiz me</button>}
+            </span>
+          )}
         </div>
       ))}
       {days.map((date) => {
@@ -162,11 +194,12 @@ function Card({ type, view, act, busy, range, setRange }: { type: CardType; view
               <div className={`sa-row ${b.status === "done" ? "sa-done" : ""}`} key={b.id}>
                 <i className="sa-dot" style={{ background: color(b.examId) }} />
                 <div><b>{b.course}</b><div className="sa-mut">{clock(b.start)} · {b.minutes} min</div>{view.courses[b.course] && <div className="sa-mut">{view.courses[b.course].unit} · focus: {focus(b)}</div>}</div>
-                {b.status === "done" ? <span className="sa-mut sa-end">Done</span> : (
+                {b.status === "done" ? <span className="sa-mut sa-end">{b.bought ? "Skipped with points" : "Done"}</span> : (
                   <span className="sa-end">
                     <a className="sa-start" href={view.links[b.course]} target="_blank" rel="noopener noreferrer">Start now</a>
                     {date === today && <button className="sa-btn" disabled={busy} onClick={() => act("done", b.id)}>Done</button>}
                     <button className="sa-ghost" disabled={busy} onClick={() => act("skip", b.id)}>Skip</button>
+                    {view.points >= POINTS.skip && mastery(b.course, view.passed) > 0 && <button className="sa-ghost" disabled={busy} onClick={() => act("buySkip", b.id)}>Skip for {POINTS.skip} pts</button>}
                   </span>
                 )}
               </div>
@@ -212,7 +245,7 @@ export function StudyAgent({ apiBase = "/api/scheduler" }: { apiBase?: string })
   const view = useMemo(() => {
     if (!raw) return undefined;
     const prefs = draft ?? raw.prefs;
-    const plan = makePlan({ ...defaultState(), exams: raw.exams, busy: raw.busy, done: raw.done, pinned: raw.pinned, skips: raw.skips, prefs }, new Date());
+    const plan = makePlan({ ...defaultState(), exams: raw.exams, busy: raw.busy, done: raw.done, pinned: raw.pinned, skips: raw.skips, passed: raw.passed, prefs }, new Date());
     return { ...raw, prefs, blocks: plan.blocks, coverage: plan.coverage, atRisk: plan.atRisk };
   }, [raw, draft]);
 
@@ -249,6 +282,7 @@ export function StudyAgent({ apiBase = "/api/scheduler" }: { apiBase?: string })
     <div className="sa">
       <header className="sa-head">
         <div className="sa-brand"><img src="/logo-mark.png" alt="Grassroot" width={30} height={32} /><b>Grassroot Academy: Study Coach</b></div>
+        <span className="sa-points" title="Study points and streak">{view.points} pts · {view.streak}-day streak</span>
         <nav>
           {(["today", "week", "tests", "connect"] as const).map((c) => (
             <button className="sa-ghost" key={c} onClick={() => setPinned(c)}>{c === "connect" ? "Calendar" : c[0].toUpperCase() + c.slice(1)}</button>
@@ -261,11 +295,12 @@ export function StudyAgent({ apiBase = "/api/scheduler" }: { apiBase?: string })
           <div key={i} className="sa-turn">
             {m.role === "user" ? <div className="sa-msg sa-me">{m.text}</div> : <div className="sa-bot"><img className="sa-sloth" src="/sloth-avatar.png" alt="" width={36} height={36} /><div className="sa-msg">{m.text}</div></div>}
             {m.controls === "hours" && i === view.messages.map((x) => x.controls).lastIndexOf("hours") && <Sliders prefs={view.prefs} onChange={setDraft} />}
-            {m.card && latest.get(m.card) === i && <Card type={m.card} view={view} act={act} busy={busy} range={range} setRange={setRange} />}
+            {m.quiz && <Quiz quiz={m.quiz} view={view} act={act} busy={busy} />}
+            {m.card && latest.get(m.card) === i && <Card type={m.card} view={view} act={act} busy={busy} range={range} setRange={setRange} say={send} />}
           </div>
         ))}
         {pending && <><div className="sa-msg sa-me">{pending}</div><div className="sa-bot"><img className="sa-sloth" src="/sloth-avatar.png" alt="" width={36} height={36} /><div className="sa-msg sa-mut">Thinking…</div></div></>}
-        {pinned && <Card type={pinned} view={view} act={act} busy={busy} range={range} setRange={setRange} />}
+        {pinned && <Card type={pinned} view={view} act={act} busy={busy} range={range} setRange={setRange} say={send} />}
         <div ref={end} />
       </div>
       {error && <div className="sa-risk">{error}</div>}
