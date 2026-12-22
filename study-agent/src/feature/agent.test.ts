@@ -27,6 +27,14 @@ describe("chat", () => {
     expect(state.exams.length + state.busy.length).toBe(0);
   });
 
+  it("moves a date that already passed this year to next year", async () => {
+    const state = defaultState();
+    const year = new Date().getFullYear();
+    if (toDate(new Date()) === `${year}-01-01`) return;
+    await runTool(state, "add_exam", { course: "Stats", date: `${year}-01-01`, kind: "test" }, {});
+    expect(state.exams[0].date).toBe(`${year + 1}-01-01`);
+  });
+
   it("resolves a named weekday itself", async () => {
     const state = defaultState();
     await runTool(state, "add_exam", { course: "Stats", day: "Monday", kind: "quiz" }, {});

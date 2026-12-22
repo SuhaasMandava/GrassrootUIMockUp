@@ -65,6 +65,19 @@ function rhythm(blocks: { date: string; start: number; minutes: number; status: 
   return lengths.length ? { stretch: range(lengths), rest: range(breaks) } : undefined;
 }
 
+/** Asks "are you sure?" on the button itself, since some browsers block confirm() popups. */
+function ConfirmButton({ label, confirmLabel, className, disabled, onConfirm }: { label: string; confirmLabel: string; className?: string; disabled: boolean; onConfirm: () => void }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  return (
+    <button className={className} disabled={disabled} onClick={() => { setArmed(!armed); if (armed) onConfirm(); }}>{armed ? confirmLabel : label}</button>
+  );
+}
+
 function Card({ type, view, act, busy, range, setRange }: { type: CardType; view: View; act: Act; busy: boolean; range: number; setRange: (n: number) => void }) {
   const today = toDate(new Date());
   const color = (examId: string) => COLORS[Math.max(0, view.exams.findIndex((e) => e.id === examId)) % COLORS.length];
@@ -98,7 +111,7 @@ function Card({ type, view, act, busy, range, setRange }: { type: CardType; view
             <button className="sa-btn sa-wide" disabled={busy} onClick={() => act("import", undefined, range)}>Find my tests</button>
             <div className="sa-links">
               <button disabled={busy} onClick={() => act("sync")}>{view.google.sync ? "Sync study blocks" : "Add study blocks to calendar"}</button>
-              <button disabled={busy} onClick={() => confirm("Delete every Grassroot study session from your Google Calendar?") && act("clearCalendar")}>{busy ? "Working…" : "Delete study blocks"}</button>
+              <ConfirmButton label={busy ? "Working…" : "Delete study blocks"} confirmLabel="Click again to delete all" disabled={busy} onConfirm={() => act("clearCalendar")} />
               <button disabled={busy} onClick={() => act("disconnect")}>Disconnect</button>
             </div>
           </>
@@ -240,7 +253,7 @@ export function StudyAgent({ apiBase = "/api/scheduler" }: { apiBase?: string })
           {(["today", "week", "tests", "connect"] as const).map((c) => (
             <button className="sa-ghost" key={c} onClick={() => setPinned(c)}>{c === "connect" ? "Calendar" : c[0].toUpperCase() + c.slice(1)}</button>
           ))}
-          <button className="sa-ghost" disabled={busy} onClick={() => confirm("Clear all tests, busy times and chat?") && act("reset")}>Reset</button>
+          <ConfirmButton className="sa-ghost" label="Reset" confirmLabel="Click again to reset" disabled={busy} onConfirm={() => { setPinned(undefined); setDraft(undefined); act("reset"); }} />
         </nav>
       </header>
       <div className="sa-chat" aria-live="polite">
