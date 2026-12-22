@@ -1,33 +1,44 @@
 // Questions the coach asks when it cannot be sure, decided by plain rules so no AI call is needed.
 import { daysBetween, toDate } from "./dates";
 import type { Plan } from "./planner";
-import { fixPrefs, type Exam, type Message, type State } from "./types";
+import { fixPrefs, type Grade, type Message, type State } from "./types";
 
-const LEAST = 10; // readiness (0-100) for the test the student feels least ready for
-const MOST = 70; // and for the one they feel most ready for
-const SAME = /^(about the same|the same|same|none|all|skip|no preference|not sure)\b/;
+/** Standardized tests have no class grade; what matters is whether the student has taken one before. */
+export const STANDARDIZED = /\b(PSAT|SAT|ACT)\b/;
+const RETAKE = { once: 0.6, more: 0.5 };
 
 const short = (course: string) => (course.length > 28 ? course.slice(0, 27) + "…" : course);
-const upcoming = (state: State, today: string) =>
-  state.exams.filter((e) => e.date >= today && daysBetween(today, e.date) <= 14).sort((a, b) => a.date.localeCompare(b.date));
+export const courseKey = (course: string) => course.toLowerCase().replace(/\s*\(.*\)\s*$/, "").trim();
+
+/** Copies remembered grades onto tests, including ones imported or typed in later. */
+export function applyGrades(state: State) {
+  for (const e of state.exams) e.grade = state.grades?.[courseKey(e.course)] ?? e.grade;
+}
 
 /** Picks at most one question to ask next. Each is asked once. Returns the message to show, or undefined. */
 export function nextQuestion(state: State, atRisk: Plan["atRisk"], now = new Date()): Omit<Message, "role"> | undefined {
   const asked = (state.asked ??= []);
-  const exams = upcoming(state, toDate(now));
-  const named = (list: Exam[]) => [...new Set(list.slice(0, 4).map((e) => short(e.course)))];
+  state.grades ??= {};
+  applyGrades(state);
+  const today = toDate(now);
 
-  if (exams.length >= 3 && !asked.includes("least")) {
-    asked.push("least");
-    state.pending = { kind: "least" };
-    return { text: "Quick question so I get the time right: which test do you feel least ready for? I'll give it more study time.", replies: [...named(exams), "About the same"] };
+  const prep = state.exams.find((e) => e.goalHours && STANDARDIZED.test(e.course) && e.date >= today && !asked.includes("tries:" + e.id));
+  if (prep) {
+    const name = STANDARDIZED.exec(prep.course)![0];
+    asked.push("tries:" + prep.id);
+    state.pending = { kind: "tries", examId: prep.id };
+    return { text: `Have you taken the ${name} before? A retake needs less time.`, replies: ["First time", "Once before", "Twice or more"] };
   }
-  if (exams.length >= 3 && !asked.includes("most") && asked.includes("least")) {
-    asked.push("most");
-    state.pending = { kind: "most" };
-    const rest = exams.filter((e) => e.readiness === undefined || e.readiness > LEAST);
-    return { text: "And which one do you feel most ready for? I'll spend a little less time there.", replies: [...named(rest), "About the same"] };
+
+  const next = asked.includes("grades") ? undefined : state.exams
+    .filter((e) => !e.goalHours && !STANDARDIZED.test(e.course) && !e.grade && e.date >= today && daysBetween(today, e.date) <= 14 && !asked.includes("grade:" + courseKey(e.course)))
+    .sort((a, b) => a.date.localeCompare(b.date))[0];
+  if (next) {
+    asked.push("grade:" + courseKey(next.course));
+    state.pending = { kind: "grade", course: courseKey(next.course) };
+    return { text: `What's your grade in ${short(next.course)} right now? It changes how much time I give it.`, replies: ["A", "B", "C or lower", "Skip grades"] };
   }
+
   if (atRisk.length && !asked.includes("fit")) {
     asked.push("fit");
     state.pending = { kind: "fit" };
@@ -37,11 +48,22 @@ export function nextQuestion(state: State, atRisk: Plan["atRisk"], now = new Dat
   return undefined;
 }
 
+/** "A-", "high B", "borderline" or "92" to a grade band. */
+export function readGrade(text: string): Grade | undefined {
+  const t = text.replace(/^(i have |i've got |i got |it's |its |an? (?=[abcdf]\b|[abcdf][+-]))/, "").replace(/[.!]+$/, "").trim();
+  const n = /^(\d{2,3})\s*%?$/.exec(t);
+  if (n) return Number(n[1]) >= 90 ? "A" : Number(n[1]) >= 80 ? "B" : "C";
+  if (/^(borderline|failing|c or lower|low b|[cdf][+-]?)$/.test(t)) return "C";
+  if (/^(low a|(high |mid )?b[+-]?)$/.test(t)) return "B";
+  if (/^(high |mid )?a[+-]?$/.test(t)) return "A";
+  return undefined;
+}
+
 /** Reads the student's answer to the pending question. Returns the reply text, or undefined if it was not an answer. */
 export function applyAnswer(state: State, input: string): string | undefined {
   const pending = state.pending;
   if (!pending) return undefined;
-  const text = input.toLowerCase().replace(/[’']/g, "'").replace(/…$/, "").replace(/\s+/g, " ").trim();
+  const text = input.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, " ").trim();
   if (!text) return undefined;
 
   if (pending.kind === "fit") {
@@ -57,10 +79,26 @@ export function applyAnswer(state: State, input: string): string | undefined {
     return `Done. Added ${hours} ${hours === 1 ? "hour" : "hours"} ${scope.startsWith("weekend") ? "on weekends" : scope.startsWith("weekday") ? "on weekdays" : "each day"}.`;
   }
 
-  if (SAME.test(text)) { state.pending = undefined; return "Okay, I'll treat them about the same."; }
-  const hit = state.exams.filter((e) => e.course.toLowerCase().startsWith(text) || text.startsWith(e.course.toLowerCase()) || e.course.toLowerCase().includes(text) && text.length >= 4);
-  if (!hit.length) return undefined;
-  for (const e of hit) e.readiness = pending.kind === "least" ? LEAST : MOST;
+  if (pending.kind === "tries") {
+    const exam = state.exams.find((e) => e.id === pending.examId);
+    if (!exam?.goalHours) return undefined;
+    const tries = /^(first|never|no\b)/.test(text) ? 0 : /^(once|yes|one)/.test(text) ? "once" : /^(twice|two|three|more|a few)/.test(text) ? "more" : undefined;
+    if (tries === undefined) return undefined;
+    state.pending = undefined;
+    if (tries === 0) return `Okay, first time. I'll keep the goal at ${exam.goalHours} hours.`;
+    exam.goalHours = Math.max(5, Math.round(exam.goalHours * RETAKE[tries]));
+    return `Since it's a retake, I lowered the goal to ${exam.goalHours} hours.`;
+  }
+
+  if (/^(skip( grades)?|stop asking|no thanks)\b/.test(text)) {
+    (state.asked ??= []).push("grades");
+    state.pending = undefined;
+    return "Okay, no more grade questions.";
+  }
+  const grade = readGrade(text);
+  if (!grade) return undefined;
+  (state.grades ??= {})[pending.course] = grade;
+  applyGrades(state);
   state.pending = undefined;
-  return pending.kind === "least" ? `Got it. ${hit[0].course} gets extra study time.` : `Nice. ${hit[0].course} needs a bit less.`;
+  return grade === "A" ? "Nice. That class gets less time." : grade === "B" ? "Got it. That class keeps the normal time." : "Got it. That class gets extra time.";
 }

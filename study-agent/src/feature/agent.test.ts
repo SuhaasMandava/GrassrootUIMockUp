@@ -16,7 +16,8 @@ describe("chat", () => {
     const script = [call("add_exam", { course: "APUSH", date: future, kind: "test" }), { role: "assistant" as const, content: "Saved." }];
     await chat(state, "S", "apush test", async () => script.shift()!);
     expect(state.exams).toHaveLength(1);
-    expect(state.messages.at(-1)).toMatchObject({ text: "Saved.", card: "tests" });
+    expect(state.messages.at(-2)).toMatchObject({ text: "Saved.", card: "week" });
+    expect(state.messages.at(-1)!.text).toMatch(/grade in APUSH/); // the coach asks next
   });
 
   it("rejects bad tool input", async () => {

@@ -15,6 +15,7 @@ export const difficulty = (course: string) =>
   LEVEL[levelOf(course)] * (HEAVY.test(course) ? 1.15 : LIGHT.test(course) ? 0.85 : 1) * (PARTS.test(course) ? 0.8 : 1);
 export const levelOf = (course: string): Level => (/\bAP\b|\bIB\b|\bdual enrollment\b/i.test(course) ? "ap" : /\bhonors?\b|\bpre-?ap\b/i.test(course) ? "honors" : "regular");
 const HORIZON = 14;
+export const EARLY_NIGHT = 21 * 60 + 30; // latest study the night before a test
 const BUFFER = 10; // clearance around busy time and pinned blocks
 const MAX_PER_DAY = 4; // most classes studied in one day, so no day feels like cramming
 const MIN_BLOCK = 25; // shortest sitting, unless the student picks a shorter stretch
@@ -42,7 +43,8 @@ export function remaining(exam: Exam, done: Block[]) {
   if (exam.goalHours) return Math.max(0, Math.round(exam.goalHours * 60) - done.filter((b) => b.examId === exam.id).reduce((n, b) => n + b.minutes, 0));
   const gap = exam.readiness === undefined ? 1 : Math.max(0.25, (100 - exam.readiness) / 70);
   const spent = done.filter((b) => b.examId === exam.id).reduce((n, b) => n + b.minutes, 0);
-  return Math.max(0, Math.round(NEED[exam.kind] * difficulty(exam.course) * gap) - spent);
+  const grade = exam.grade === "A" ? 0.65 : exam.grade === "C" ? 1.35 : 1; // a safe A needs less, a borderline class more
+  return Math.max(0, Math.round(NEED[exam.kind] * difficulty(exam.course) * gap * grade) - spent);
 }
 
 /** Deterministic: same state and time always give the same plan. */
@@ -79,7 +81,11 @@ export function makePlan(state: State, now: Date): Plan {
     if (prefs.offWeekdays.includes(day)) continue;
     const weekend = day === 0 || day === 6;
     const fixed = blocks.filter((b) => b.date === date);
-    const [from, until] = weekend ? [prefs.weekendStart, prefs.weekendEnd] : [prefs.weekdayStart, prefs.weekdayEnd];
+    const [from, windowEnd] = weekend ? [prefs.weekendStart, prefs.weekendEnd] : [prefs.weekdayStart, prefs.weekdayEnd];
+    // Sleep matters more than one extra session: stop earlier the night before a test.
+    const tomorrow = addDays(date, 1);
+    const early = exams.some((e) => !e.studyUntil && e.date === tomorrow);
+    const until = early ? Math.min(windowEnd, Math.max(from + 60, EARLY_NIGHT)) : windowEnd;
     const taken: [number, number][] = [
       ...busyOn(state.busy, date).map((b): [number, number] => [b.start, b.end]),
       ...fixed.map((b): [number, number] => [b.start, b.start + b.minutes]),

@@ -1,6 +1,6 @@
 // Everything that changes state goes through here, from chat tools and from buttons.
 import { clearStudyCalendar, googleBusy, googleEvents, writeBlocks } from "../adapters/google";
-import { clock, dayLabel, toDate } from "./dates";
+import { clock, dayLabel, daysBetween, toDate } from "./dates";
 import { detectExams, type Found } from "./detect";
 import { nextQuestion } from "./questions";
 import { makePlan } from "./planner";
@@ -89,7 +89,7 @@ export function mergeFound(state: State, found: Found[], now = new Date()) {
     if (f.date <= toDate(now) || state.dismissed.includes(f.id)) continue;
     // Already typed in by the student under a similar name.
     if (state.exams.some((e) => e.date === f.date && words(e.course).some((w) => words(f.course).includes(w)))) continue;
-    state.exams.push({ ...f, readiness: before.get(f.id)?.readiness });
+    state.exams.push({ ...f, readiness: before.get(f.id)?.readiness, grade: before.get(f.id)?.grade });
     added.push(f);
   }
   return added;
@@ -108,7 +108,22 @@ export async function importTests(state: State, days: unknown = MAX_DAYS, now = 
 /** The next question the coach should ask, if any (decided by rules, no AI). */
 export async function followUp(state: State, now = new Date()) {
   const { atRisk } = await planFor(state, now);
-  return nextQuestion(state, atRisk, now);
+  const warning = headsUp(state, now);
+  const question = nextQuestion(state, atRisk, now);
+  if (!warning) return question;
+  return question ? { ...question, text: `${warning}\n\n${question.text}` } : { text: warning };
+}
+
+/** Points out a crowded day the student may not have noticed. Each day is mentioned once. */
+export function headsUp(state: State, now = new Date()) {
+  const today = toDate(now);
+  const byDay = new Map<string, string[]>();
+  for (const e of state.exams) if (e.date > today && daysBetween(today, e.date) <= 14) byDay.set(e.date, [...(byDay.get(e.date) ?? []), e.course]);
+  const crowded = [...byDay].sort(([a], [b]) => a.localeCompare(b)).find(([date, courses]) => courses.length >= 2 && !state.asked?.includes("crowded:" + date));
+  if (!crowded) return undefined;
+  const [date, courses] = crowded;
+  (state.asked ??= []).push("crowded:" + date);
+  return `Heads up: ${courses.length} tests land on ${dayLabel(date)} (${courses.join(", ")}). I spread the studying over the days before it.`;
 }
 
 export const ASK_CHANGES = "I planned around 4 PM to 11 PM on school days. Drag the sliders to set the hours you can study, or tell me about days off.";

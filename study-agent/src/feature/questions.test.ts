@@ -1,84 +1,127 @@
 import { describe, expect, it } from "vitest";
-import { addDays, toDate } from "./dates";
 import { chat } from "./agent";
-import { applyAnswer, nextQuestion } from "./questions";
+import { addDays, toDate } from "./dates";
+import { makePlan, remaining } from "./planner";
+import { applyAnswer, nextQuestion, readGrade } from "./questions";
+import { headsUp } from "./service";
 import { defaultState, type State } from "./types";
 
 const now = new Date();
 const TODAY = toDate(now);
 const withExams = (n: number): State => ({
   ...defaultState(),
-  exams: ["AP Statistics", "AP Biology", "Literature & Composition II", "Chemistry Honors"].slice(0, n).map((course, i) => ({ id: "e" + i, course, kind: "final" as const, date: addDays(TODAY, 3 + i) })),
+  exams: ["AP Statistics", "AP Biology", "Literature", "Chemistry Honors"].slice(0, n).map((course, i) => ({ id: "e" + i, course, kind: "final" as const, date: addDays(TODAY, 3 + i) })),
 });
 const never = async () => { throw new Error("AI should not be called"); };
+const risk = [{ examId: "e0", course: "AP Statistics", date: TODAY, missingMinutes: 90 }];
 
-describe("questions asked by code", () => {
-  it("asks which test feels least ready, then most ready, once each", () => {
-    const s = withExams(4);
-    const first = nextQuestion(s, [], now)!;
-    expect(first.text).toMatch(/least ready/);
-    expect(first.replies).toContain("AP Statistics");
-    expect(first.replies!.at(-1)).toBe("About the same");
-    expect(s.pending).toEqual({ kind: "least" });
-    expect(applyAnswer(s, "AP Biology")).toMatch(/extra study time/);
-    expect(s.exams.find((e) => e.course === "AP Biology")!.readiness).toBe(10);
-    const second = nextQuestion(s, [], now)!;
-    expect(second.text).toMatch(/most ready/);
-    expect(applyAnswer(s, "Chemistry Honors")).toBeDefined();
-    expect(s.exams.find((e) => e.course === "Chemistry Honors")!.readiness).toBe(70);
+describe("grade questions", () => {
+  it("asks each class grade once, closest test first, and remembers it", () => {
+    const s = withExams(2);
+    expect(nextQuestion(s, [], now)!.text).toMatch(/grade in AP Statistics/);
+    applyAnswer(s, "A");
+    expect(s.exams[0].grade).toBe("A");
+    expect(nextQuestion(s, [], now)!.text).toMatch(/grade in AP Biology/);
+    applyAnswer(s, "borderline");
+    expect(s.exams[1].grade).toBe("C");
+    expect(nextQuestion(s, [], now)).toBeUndefined();
+    s.exams.push({ id: "new", course: "AP Statistics", kind: "test", date: addDays(TODAY, 9) });
+    expect(nextQuestion(s, [], now)).toBeUndefined();
+    expect(s.exams.at(-1)!.grade).toBe("A");
+  });
+
+  it("gives an A class less time and a borderline class more", () => {
+    const exam = withExams(1).exams[0];
+    const a = remaining({ ...exam, grade: "A" }, []), b = remaining({ ...exam, grade: "B" }, []), c = remaining({ ...exam, grade: "C" }, []);
+    expect(a).toBeLessThan(b);
+    expect(c).toBeGreaterThan(b);
+    expect(b).toBe(remaining(exam, []));
+  });
+
+  it("reads common ways of saying a grade", () => {
+    expect(["a", "a-", "high a", "an a", "95"].map(readGrade)).toEqual(["A", "A", "A", "A", "A"]);
+    expect(["b+", "low a", "85%"].map(readGrade)).toEqual(["B", "B", "B"]);
+    expect(["c or lower", "d", "low b", "72"].map(readGrade)).toEqual(["C", "C", "C", "C"]);
+    expect(readGrade("what is the weather")).toBeUndefined();
+  });
+
+  it("stops asking after 'Skip grades'", () => {
+    const s = withExams(3);
+    nextQuestion(s, [], now);
+    expect(applyAnswer(s, "Skip grades")).toBeDefined();
     expect(nextQuestion(s, [], now)).toBeUndefined();
   });
 
-  it("does not ask when there are fewer than three tests", () => {
-    expect(nextQuestion(withExams(2), [], now)).toBeUndefined();
-  });
-
-  it("'about the same' changes nothing", () => {
-    const s = withExams(4);
-    nextQuestion(s, [], now);
-    expect(applyAnswer(s, "About the same")).toBeDefined();
-    expect(s.exams.every((e) => e.readiness === undefined)).toBe(true);
-    expect(s.pending).toBeUndefined();
-  });
-
-  it("ignores an unrelated message and keeps waiting", () => {
-    const s = withExams(4);
-    nextQuestion(s, [], now);
-    expect(applyAnswer(s, "what is the weather")).toBeUndefined();
-    expect(s.pending).toEqual({ kind: "least" });
-  });
-
-  it("asks to add time when it cannot fit everything, and applies the answer", () => {
+  it("asks the next class through chat with no AI call", async () => {
     const s = withExams(2);
-    const q = nextQuestion(s, [{ examId: "e0", course: "AP Statistics", date: "2026-12-12", missingMinutes: 90 }], now)!;
-    expect(q.text).toMatch(/can't fit/);
-    expect(q.replies).toContain("Add 1 hour on weekdays");
-    applyAnswer(s, "Add 1 hour on weekdays");
-    expect(s.prefs.weekdayEnd).toBe(24 * 60);
-    expect(s.prefs.weekendEnd).toBe(23 * 60);
-    expect(nextQuestion(s, [{ examId: "e0", course: "AP Statistics", date: "2026-12-12", missingMinutes: 90 }], now)).toBeUndefined();
-  });
-
-  it("caps added time at midnight and accepts 'keep it as is'", () => {
-    const s = withExams(2);
-    nextQuestion(s, [{ examId: "e0", course: "AP Statistics", date: "2026-12-12", missingMinutes: 90 }], now);
-    expect(applyAnswer(s, "Keep it as is")).toMatch(/keep/i);
-    expect(s.prefs.weekdayEnd).toBe(23 * 60);
-  });
-
-  it("works through chat with no AI call, and the next question follows the answer", async () => {
-    const s = withExams(4);
     nextQuestion(s, [], now);
-    await chat(s, "S", "AP Biology", never);
-    expect(s.exams.find((e) => e.course === "AP Biology")!.readiness).toBe(10);
-    expect(s.messages.at(-1)!.text).toMatch(/most ready/); // the follow-up question
-    expect(s.pending).toEqual({ kind: "most" });
+    await chat(s, "S", "B", never);
+    expect(s.exams[0].grade).toBe("B");
+    expect(s.messages.at(-1)!.text).toMatch(/grade in AP Biology/);
   });
 
   it("drops the waiting question when the student asks something else", async () => {
-    const s = withExams(4);
+    const s = withExams(2);
     nextQuestion(s, [], now);
     await chat(s, "S", "show my week", never);
     expect(s.pending).toBeUndefined();
+  });
+});
+
+describe("SAT history", () => {
+  const sat = (): State => ({ ...defaultState(), exams: [{ id: "s", course: "SAT", kind: "test", date: addDays(TODAY, 80), studyUntil: addDays(TODAY, 14), goalHours: 30 }] });
+
+  it("asks about earlier attempts and lowers the goal for a retake", () => {
+    const s = sat();
+    expect(nextQuestion(s, [], now)!.text).toMatch(/taken the SAT before/);
+    applyAnswer(s, "Once before");
+    expect(s.exams[0].goalHours).toBe(18);
+    expect(nextQuestion(s, [], now)).toBeUndefined();
+  });
+
+  it("keeps the goal for a first attempt", () => {
+    const s = sat();
+    nextQuestion(s, [], now);
+    applyAnswer(s, "First time");
+    expect(s.exams[0].goalHours).toBe(30);
+  });
+});
+
+describe("asking for more time", () => {
+  const asked = () => ({ ...withExams(1), asked: ["grades"] });
+
+  it("applies the added hour once", () => {
+    const s = asked();
+    expect(nextQuestion(s, risk, now)!.text).toMatch(/can't fit/);
+    applyAnswer(s, "Add 1 hour on weekdays");
+    expect(s.prefs.weekdayEnd).toBe(24 * 60);
+    expect(s.prefs.weekendEnd).toBe(23 * 60);
+    expect(nextQuestion(s, risk, now)).toBeUndefined();
+  });
+
+  it("accepts 'keep it as is'", () => {
+    const s = asked();
+    nextQuestion(s, risk, now);
+    expect(applyAnswer(s, "Keep it as is")).toMatch(/keep/i);
+    expect(s.prefs.weekdayEnd).toBe(23 * 60);
+  });
+});
+
+describe("heads-ups and early nights", () => {
+  it("mentions a day with two tests once", () => {
+    const s = withExams(2);
+    s.exams[1].date = s.exams[0].date;
+    expect(headsUp(s, now)).toMatch(/2 tests land on/);
+    expect(headsUp(s, now)).toBeUndefined();
+  });
+
+  it("stops by 9:30 PM the night before a test", () => {
+    const s = withExams(4);
+    const { blocks } = makePlan(s, new Date(now.getFullYear(), now.getMonth(), now.getDate(), 8, 0));
+    for (const e of s.exams) {
+      const eve = blocks.filter((b) => b.date === addDays(e.date, -1));
+      for (const b of eve) expect(b.start + b.minutes).toBeLessThanOrEqual(21 * 60 + 30);
+    }
+    expect(blocks.some((b) => b.start + b.minutes > 21 * 60 + 30)).toBe(true);
   });
 });

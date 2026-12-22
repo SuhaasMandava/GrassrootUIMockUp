@@ -191,6 +191,7 @@ Rules:
 - Tired, sick or "push it" about today: call rest_today. The planner moves the time to other days.
 - Copy dates from tool results exactly.
 - For SAT, ACT or similar prep the student wants to do only over a break, save one exam on the test date with studyFrom, studyUntil and hours. The SAT is on a Saturday. If they name only a month, use its second Saturday and say which date you used. Days they do not want to study are all-day add_busy entries.
+- Use what the student tells you about their situation to set the hours goal: a retake or earlier prep means about half the usual goal, a first attempt keeps the default, and a target score far from their current one means more. Update the same exam with a new hours value and say in one sentence what you changed and why.
 - Do not ask the student about study hours, how ready they feel, or adding time. The app asks those itself right after your reply.
 - Setup order: tests, then how long they study on a school night, then show the week and offer Google Calendar.
 - Use the show tool to attach cards (tests, today, week, connect) instead of listing blocks in text.
@@ -299,9 +300,15 @@ export async function chat(state: State, name: string, input: string, model = ll
   } catch (e) {
     console.error(e);
     if (e instanceof Error && e.message.startsWith("LLM 429")) reply = "I've hit the free AI limit for now. Try again in a minute. The Today, Week and Tests buttons still work.";
+    else if (e instanceof Error && /^LLM 50\d/.test(e.message)) reply = changed ? "I saved that, but the AI is busy right now. Try again in a minute." : "The AI is busy right now (Google's side). Try again in a minute. Settings like study hours, days off and breaks, and the Today, Week and Tests buttons still work.";
     else reply = changed ? "I saved that, but lost the connection to the AI before I could reply." : "I couldn't reach the AI. Check the AI key and your connection, then try again.";
   }
+  // After tests or plans change, show the whole plan unless the student asked about today.
+  if (changed && state.exams.length && extras.card !== "connect" && !/\b(today|tonight|right now|what should i do)\b/i.test(input)) extras.card = "week";
   state.messages.push({ role: "assistant", text: reply, ...extras });
+  // They already said how often they've taken it, so don't ask again.
+  if (/\b(retak\w*|second time|2nd time|third time|3rd time|taken (it|the (p?sat|act)) before|first time)\b/i.test(input))
+    for (const e of state.exams) if (e.goalHours) (state.asked ??= []).push("tries:" + e.id);
   if (changed && !state.pending) {
     try { const next = await followUp(state); if (next) state.messages.push({ role: "assistant", ...next }); } catch { /* the question is optional */ }
   }

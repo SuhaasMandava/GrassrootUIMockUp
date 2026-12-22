@@ -1,5 +1,7 @@
 export type ExamKind = "quiz" | "test" | "final" | "ap";
 
+export type Grade = "A" | "B" | "C"; // C means C or lower, or borderline
+
 export interface Exam {
   id: string;
   course: string;
@@ -12,6 +14,7 @@ export interface Exam {
   studyFrom?: string; // YYYY-MM-DD
   studyUntil?: string; // YYYY-MM-DD, last day to study
   goalHours?: number;
+  grade?: Grade; // current class grade
 }
 
 /** Times are minutes from midnight, local. */
@@ -67,7 +70,8 @@ export interface State {
   skips: Skip[];
   dismissed: string[]; // imported calendar tests the student removed
   asked: string[]; // questions the coach already asked, so it never repeats one
-  pending?: { kind: "least" | "most" | "fit" }; // the question waiting for an answer
+  grades: Record<string, Grade>; // by course name, so a grade is only asked once
+  pending?: { kind: "grade"; course: string } | { kind: "tries"; examId: string } | { kind: "fit" }; // the question waiting for an answer
   messages: Message[];
   events: { at: string; type: string; detail?: unknown }[];
   google?: { token: string; calendarId?: string; sync: boolean };
@@ -83,6 +87,7 @@ export const defaultState = (): State => ({
   skips: [],
   dismissed: [],
   asked: [],
+  grades: {},
   events: [],
   messages: [{
     role: "assistant",
